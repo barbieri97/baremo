@@ -1,0 +1,368 @@
+@font-face {
+  font-family: 'Inter';
+  font-weight: 400;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Source Serif 4';
+  font-weight: 600;
+  font-display: swap;
+  src: url('@fontsource/source-serif-4/files/source-serif-4-latin-600-normal.woff2') format('woff2');
+}
+
+/* Paleta do aplicativo (src/renderer/src/assets/main.css). */
+:root {
+  --fundo: #f8fafc;
+  --superficie: #ffffff;
+  --texto: #1a202c;
+  --texto-suave: #4a5568;
+  --linha: #cbd5e0;
+  --acao: #1e5a9c;
+  --marca: #1a365d;
+  --marca-suave: #eff6ff;
+  --serifa: 'Source Serif 4', Georgia, serif;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+html {
+  scroll-padding-top: 1.5rem;
+  -webkit-text-size-adjust: 100%;
+}
+body {
+  margin: 0;
+  background: var(--fundo);
+  color: var(--texto);
+  font: 400 1.125rem/1.6 'Inter', system-ui, sans-serif;
+}
+h1,
+h2,
+h3,
+p,
+ol,
+figure {
+  margin: 0;
+}
+h1,
+h2,
+h3 {
+  font-family: var(--serifa);
+  font-weight: 600;
+  line-height: 1.15;
+  text-wrap: balance;
+}
+h1 {
+  font-size: clamp(2.125rem, 1.4rem + 2.6vw, 3.25rem);
+}
+h2 {
+  font-size: clamp(1.75rem, 1.3rem + 1.6vw, 2.5rem);
+}
+h3 {
+  font-size: clamp(1.5rem, 1.3rem + 0.8vw, 2rem);
+}
+p {
+  max-width: 58ch;
+}
+img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+}
+a {
+  color: inherit;
+}
+:focus-visible {
+  outline: 3px solid var(--acao);
+  outline-offset: 3px;
+  border-radius: 4px;
+}
+main:focus {
+  outline: none;
+}
+
+.largura,
+.topo,
+.abertura {
+  width: min(100% - 2.5rem, 80rem);
+  margin-inline: auto;
+}
+.nota,
+figcaption {
+  color: var(--texto-suave);
+  font-size: 0.9375rem;
+}
+.pular {
+  position: absolute;
+  left: 1rem;
+  top: -5rem;
+  z-index: 2;
+  padding: 0.75rem 1rem;
+  background: var(--superficie);
+}
+.pular:focus {
+  top: 1rem;
+}
+.botao {
+  display: inline-block;
+  padding: 0.875rem 1.375rem;
+  border-radius: 0.375rem;
+  background: var(--acao);
+  color: #fff;
+  font-weight: 600;
+  text-decoration: none;
+}
+.botao:hover {
+  background: var(--marca);
+}
+
+.topo {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  padding-block: 1.25rem;
+}
+.marca {
+  display: flex;
+  align-items: center;
+  gap: 0.625rem;
+  font-weight: 600;
+  font-size: 1.25rem;
+  text-decoration: none;
+}
+.topo nav {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: clamp(0.875rem, 3vw, 1.75rem);
+  font-size: 1rem;
+}
+.topo nav a {
+  padding-block: 0.5rem;
+  text-decoration: none;
+}
+.topo nav a:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.3em;
+}
+
+.abertura {
+  display: grid;
+  gap: 1.5rem;
+  padding-block: 1.5rem 3.5rem;
+}
+.abertura-texto {
+  display: grid;
+  gap: 1.25rem;
+  justify-items: start;
+}
+.abertura-texto > p:not(.nota) {
+  color: var(--texto-suave);
+}
+.palco {
+  position: relative;
+  aspect-ratio: 4 / 3;
+}
+.palco img {
+  width: 100%;
+}
+.palco .canvas {
+  position: absolute !important;
+  inset: 0;
+  opacity: 0;
+}
+.palco.com-3d .canvas {
+  opacity: 1;
+}
+.palco.com-3d picture {
+  visibility: hidden;
+}
+figcaption {
+  text-align: center;
+}
+
+.problema {
+  background: var(--superficie);
+  border-block: 1px solid var(--linha);
+  padding-block: clamp(3.5rem, 8vw, 6rem);
+}
+.problema .largura {
+  display: grid;
+  gap: 1.5rem;
+}
+
+#funcionalidades {
+  padding-top: clamp(4rem, 9vw, 7rem);
+}
+#funcionalidades > .nota {
+  margin-top: 0.75rem;
+}
+.funcionalidades {
+  position: relative;
+}
+.funcionalidades article {
+  display: grid;
+  gap: 1.5rem;
+  padding-block: 2.5rem;
+}
+.funcionalidades article + article {
+  border-top: 1px solid var(--linha);
+}
+.funcionalidades .texto {
+  display: grid;
+  gap: 0.75rem;
+}
+.funcionalidades .texto p {
+  color: var(--texto-suave);
+}
+.funcionalidades img {
+  width: 100%;
+  border: 1px solid var(--linha);
+  border-radius: 0.5rem;
+}
+.trilho {
+  display: none;
+}
+
+.passos,
+.duas {
+  padding-top: clamp(4rem, 9vw, 7rem);
+}
+.passos ol {
+  display: grid;
+  gap: 0;
+  margin-top: 2rem;
+  padding: 0;
+  list-style: none;
+  counter-reset: passo;
+}
+.passos li {
+  counter-increment: passo;
+  display: flex;
+  gap: 1rem;
+  align-items: baseline;
+  padding-block: 1.125rem;
+  border-top: 1px solid var(--linha);
+  font-weight: 600;
+}
+.passos li::before {
+  content: counter(passo);
+  color: var(--acao);
+  font: 600 1.75rem/1 var(--serifa);
+}
+.duas {
+  display: grid;
+  gap: 1.5rem;
+}
+details {
+  border-top: 1px solid var(--linha);
+}
+details:last-child {
+  border-bottom: 1px solid var(--linha);
+}
+summary {
+  padding-block: 1.125rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+details p {
+  padding-bottom: 1.25rem;
+  color: var(--texto-suave);
+}
+
+.final {
+  margin-top: clamp(4rem, 9vw, 7rem);
+  padding-block: clamp(3.5rem, 8vw, 6rem);
+  background: var(--marca-suave);
+}
+.final .largura {
+  display: grid;
+  gap: 1.75rem;
+  justify-items: start;
+}
+.rodape {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0.5rem 2rem;
+  padding-block: 2rem;
+  color: var(--texto-suave);
+  font-size: 0.9375rem;
+}
+
+@media (max-width: 479px) {
+  .topo nav {
+    column-gap: 0.75rem;
+    font-size: 0.875rem;
+  }
+}
+
+@media (min-width: 768px) {
+  .problema .largura,
+  .duas {
+    grid-template-columns: 5fr 6fr;
+    gap: 4rem;
+  }
+  .passos ol {
+    grid-template-columns: repeat(4, 1fr);
+    column-gap: 1.5rem;
+  }
+  .passos li {
+    display: grid;
+    gap: 0.75rem;
+    align-content: start;
+  }
+}
+
+@media (min-width: 1024px) {
+  .abertura {
+    grid-template-columns: 5fr 7fr;
+    align-items: center;
+    gap: 2rem;
+    padding-block: 2rem 4rem;
+  }
+  .funcionalidades article {
+    grid-template-columns: 4fr 8fr;
+    gap: 3.5rem;
+    align-items: center;
+    min-height: 88vh;
+  }
+  .funcionalidades article + article {
+    border-top: 0;
+  }
+  /* Com o 3D ativo as imagens continuam no lugar, para leitores de tela e
+     para a página não mudar de altura. */
+  .funcionalidades.com-3d article picture {
+    opacity: 0;
+  }
+  .trilho {
+    display: block;
+    position: absolute;
+    inset: 0 0 0 calc((100% - 3.5rem) / 3 + 3.5rem);
+    opacity: 0;
+    pointer-events: none;
+  }
+  .com-3d .trilho {
+    opacity: 1;
+  }
+  .fixo {
+    position: sticky;
+    top: 14vh;
+    height: 72vh;
+    margin-block: 8vh;
+    overflow: hidden;
+    border: 1px solid var(--linha);
+    border-radius: 0.5rem;
+    background: var(--marca-suave);
+  }
+}

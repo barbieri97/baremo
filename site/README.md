@@ -1,0 +1,50 @@
+# Site do Baremo
+
+Página de apresentação em Nuxt 4, gerada como arquivos estáticos. É independente do aplicativo.
+
+## Rodar
+
+Requer Node 22.
+
+```bash
+cd site
+npm ci
+npm run dev        # desenvolvimento, http://localhost:3000
+npm run build      # gera .output/public
+npm run preview    # serve o resultado
+npm run lint
+npm run typecheck
+```
+
+Antes de publicar, defina o domínio; ele entra na URL canônica, no Open Graph e no sitemap:
+
+```bash
+NUXT_PUBLIC_SITE_URL=https://seu-dominio npm run build
+```
+
+## Onde mexer
+
+- Textos, perguntas e enquadramento 3D de cada funcionalidade: `app/data/conteudo.ts`.
+- Ação principal: `ACAO`, no mesmo arquivo. Preço e rodapé: `app/app.vue`.
+- Para achar o que falta: `grep -rn "PENDENTE" app`.
+
+## Como o 3D funciona
+
+São duas cenas com o mesmo notebook, desenhado em código, e as capturas do app como textura.
+A página funciona inteira sem elas: o HTML traz imagens, e o 3D entra por cima quando pode.
+
+- Não carrega com movimento reduzido, economia de dados ou sem WebGL 2 acelerado.
+- Abaixo de 768 px, só carrega após a primeira interação. A segunda cena exige 1024 px.
+- Se o contexto WebGL se perde, a imagem volta.
+
+## Refazer as imagens
+
+```bash
+npm run imagens                                   # WebP a partir de capturas/desktop
+npm run build && npm run preview                  # em outro terminal:
+node scripts/gerar-poster.mjs http://localhost:3000   # pôsteres e og.png; depois, novo build
+```
+
+O pôster precisa do Playwright (`CHROMIUM_PATH` indica um Chromium já instalado).
+As capturas do app vêm de `scripts/dados-ficticios.mjs` e `scripts/capturar.mjs`, só com dados
+fictícios. Licenças em `CREDITS.md`.

@@ -1,4 +1,3 @@
-/* global process, console, document, innerWidth, innerHeight, devicePixelRatio */
 /**
  * Captura telas reais do app compilado (`npm run build` antes), com banco temporário.
  *
@@ -37,6 +36,7 @@ const ir = (rota) => page.evaluate((r) => {
   document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(r)
 }, rota)
 const foto = async (nome) => {
+  await page.mouse.move(1439, 899) // sem realce de cursor
   await page.waitForTimeout(1300)
   await page.screenshot({ path: join(saida, `${nome}.png`), scale: 'device' })
   console.log(nome, await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio, document.querySelector('main').scrollWidth]))

@@ -45,7 +45,7 @@ const PROVIDER_SDKS = {
 
 export default ts.config(
   {
-    ignores: ['out/**', 'dist/**', 'node_modules/**', 'test-results/**', 'playwright-report/**']
+    ignores: ['site/**', 'out/**', 'dist/**', 'node_modules/**', 'test-results/**', 'playwright-report/**']
   },
   js.configs.recommended,
   ...ts.configs.recommended,

@@ -1,4 +1,3 @@
-/* global process */
 /**
  * Monta um banco temporário com um caso inteiramente fictício para as capturas.
  *
