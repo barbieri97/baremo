@@ -59,7 +59,7 @@ test('da primeira conta ao PDF', async ({ page, browser }) => {
   // Outra conta não vê nada disso, nem pelo endereço direto.
   const other = await browser.newPage()
   await other.goto('/')
-  await other.getByRole('button', { name: /Criar conta/ }).click()
+  await other.getByRole('button', { name: 'Criar uma conta' }).click()
   await other.getByLabel('Nome').fill('Outra Conta')
   await other.getByLabel('E-mail').fill('outra@exemplo.test')
   await other.getByLabel('Senha').fill('senha-de-teste-2')
