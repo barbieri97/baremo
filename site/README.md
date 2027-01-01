@@ -22,6 +22,8 @@ Antes de publicar, defina o domínio; ele entra na URL canônica, no Open Graph 
 NUXT_PUBLIC_SITE_URL=https://seu-dominio npm run build
 ```
 
+A Vercel só publica quando algo muda em `site/` (`ignoreCommand` em `vercel.json`).
+
 ## Onde mexer
 
 - Textos, perguntas e enquadramento 3D de cada funcionalidade: `app/data/conteudo.ts`.
