@@ -10,7 +10,6 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { openTestDatabase } from '../helpers/db'
 import type { TestDatabase } from '../helpers/db'
-import type { BaremoDatabase } from '../../server/db/gateway'
 import { aiSkills } from '../../server/db/schema'
 import {
   deleteSkill,

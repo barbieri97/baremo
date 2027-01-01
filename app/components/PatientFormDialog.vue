@@ -112,7 +112,7 @@ async function save(): Promise<void> {
 
 <template>
   <BaseDialog v-model:open="open" :title="title" wide>
-    <form class="grid grid-cols-2 gap-4" @submit.prevent="save">
+    <form id="patient-form-dialog-form" class="grid grid-cols-2 gap-4" @submit.prevent="save">
       <BaseField
         id="patient-name"
         label="Nome completo"
@@ -175,7 +175,9 @@ async function save(): Promise<void> {
 
     <template #footer>
       <BaseButton variant="ghost" @click="open = false">Cancelar</BaseButton>
-      <BaseButton variant="primary" :loading="saving" @click="save">Salvar</BaseButton>
+      <BaseButton variant="primary" :loading="saving" type="submit" form="patient-form-dialog-form"
+        >Salvar</BaseButton
+      >
     </template>
   </BaseDialog>
 </template>

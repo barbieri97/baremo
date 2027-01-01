@@ -212,9 +212,9 @@ async function removeTemplate(): Promise<void> {
             </td>
             <td>
               <BaseBadge v-if="user.status === 'blocked'" tone="danger">Bloqueada</BaseBadge>
-              <BaseBadge v-else-if="user.mustChangePassword" tone="warn"
-                >Senha provisória</BaseBadge
-              >
+              <BaseBadge v-else-if="user.mustChangePassword" tone="warn">
+                Senha provisória
+              </BaseBadge>
               <BaseBadge v-else tone="ok">Ativa</BaseBadge>
             </td>
             <td class="tabular whitespace-nowrap text-fg-muted">
@@ -359,7 +359,12 @@ async function removeTemplate(): Promise<void> {
       :title="publishing?.id ? 'Atualizar modelo' : 'Publicar modelo'"
       @update:open="(value) => !value && (publishing = null)"
     >
-      <form v-if="publishing !== null" class="space-y-4" @submit.prevent="publish">
+      <form
+        id="admin-view-form"
+        v-if="publishing !== null"
+        class="space-y-4"
+        @submit.prevent="publish"
+      >
         <BaseField label="Nome"><BaseInput v-model="publishing.name" required /></BaseField>
         <BaseField label="Descrição"><BaseTextarea v-model="publishing.description" /></BaseField>
         <fieldset>
@@ -387,7 +392,8 @@ async function removeTemplate(): Promise<void> {
           variant="primary"
           :loading="busy"
           :disabled="!publishing?.name.trim() || publishing.instrumentIds.length === 0"
-          @click="publish"
+          type="submit"
+          form="admin-view-form"
         >
           Publicar
         </BaseButton>

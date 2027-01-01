@@ -4,7 +4,7 @@
  * O conjunto de faixas de um par `instrumento + tipo de escore` é gravado
  * inteiro, de uma vez: é a única forma de garantir que ele nunca fique em um
  * estado intermediário com lacuna ou sobreposição. A validação roda no processo
- * principal mesmo já tendo rodado na UI — a fronteira IPC não confia no cliente.
+ * principal mesmo já tendo rodado na UI — a fronteira da API não confia no cliente.
  *
  * Há dois olhares sobre as mesmas linhas, e confundi-los é o erro fácil aqui:
  *

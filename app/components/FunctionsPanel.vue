@@ -198,7 +198,7 @@ const parentOptions = computed(() => {
                 variant="primary"
                 :loading="saving"
                 :disabled="form.name.trim() === ''"
-                @click="save"
+                type="submit"
               >
                 Salvar
               </BaseButton>

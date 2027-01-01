@@ -210,9 +210,9 @@ function onTime(): void {
           @timeupdate="onTime"
         />
         <div v-else class="flex flex-wrap items-center gap-2 text-xs text-fg-subtle">
-          <FileButton accept="audio/*,video/mp4" @pick="useAudio"
-            >Abrir o áudio para ouvir</FileButton
-          >
+          <FileButton accept="audio/*,video/mp4" @pick="useAudio">
+            Abrir o áudio para ouvir
+          </FileButton>
           O arquivo é lido do seu computador e não é enviado.
         </div>
       </BaseCard>

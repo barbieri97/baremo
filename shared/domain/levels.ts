@@ -31,7 +31,7 @@ export interface LevelDefinition {
 }
 
 /**
- * Os hexes são os mesmos da paleta semeada em `src/main/db/seed.ts`, para que a
+ * Os hexes são os mesmos da paleta semeada em `server/db/seed.ts`, para que a
  * escala converse visualmente com as cores das faixas — mas são constantes
  * próprias, e não uma leitura da tabela `colors`: a paleta é editável pelo
  * usuário, e o significado desta escala não pode depender disso.

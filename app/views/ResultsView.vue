@@ -264,8 +264,8 @@ async function exportPdf(): Promise<void> {
               {{ headline.below.length }} de {{ headline.total }}
             </strong>
             {{ headline.total === 1 ? 'função' : 'funções' }} com resultado abaixo do
-            esperado<template v-if="headline.below.length > 0"
-              >:
+            esperado<template v-if="headline.below.length > 0">
+              :
               <span class="text-fg-muted">
                 {{
                   headline.below
@@ -273,8 +273,8 @@ async function exportPdf(): Promise<void> {
                     .map((item) => item.name)
                     .join(', ')
                 }}{{ headline.below.length > 4 ? ` e mais ${headline.below.length - 4}` : '' }}
-              </span></template
-            >
+              </span>
+            </template>
           </p>
 
           <SectionHeader

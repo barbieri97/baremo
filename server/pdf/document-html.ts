@@ -99,7 +99,7 @@ export interface PdfHeader {
 /**
  * Configuração da página do `printToPDF`.
  *
- * Mora aqui, e não em `render.ts`, porque aquele módulo importa `electron` e
+ * Mora aqui, e não em `render.ts`, porque aquele módulo importa o Chromium e
  * não pode ser carregado fora do app — nem pelo Vitest, nem pelo script de
  * prévia. E a prévia só vale alguma coisa se imprimir na MESMA página que o
  * app imprime: margem diferente é layout diferente, e uma amostra que mente

@@ -189,7 +189,7 @@ function isActive(name: string, attrs?: Record<string, unknown>): boolean {
         }
       "
     >
-      <option value="">Inserir token…</option>
+      <option value="">Inserir dado do paciente…</option>
       <option v-for="entry in TOKENS" :key="entry.token" :value="entry.token">
         {{ entry.label }}
       </option>

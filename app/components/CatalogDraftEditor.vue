@@ -443,9 +443,9 @@ async function apply(): Promise<void> {
     >
       <p class="text-sm text-fg-muted" aria-live="polite">
         <template v-if="checking">Conferindo…</template>
-        <template v-else-if="issues.length > 0"
-          >Corrija os itens destacados para importar.</template
-        >
+        <template v-else-if="issues.length > 0">
+          Corrija os itens destacados para importar.
+        </template>
         <template v-else-if="plan !== null && summary.length === 0">
           Seu catálogo já tem tudo isto.
         </template>

@@ -19,13 +19,16 @@ import { RESULT_STATUS_LABELS, SCORE_TYPE_SHORT_LABELS } from '@shared/labels'
 import { SCORE_TYPE_DOMAINS } from '@shared/domain/score-types'
 import type { ChannelOutput } from '@shared/contracts'
 
+/** Ao lado do assistente ou no celular, situação e observação descem para baixo do nome. */
+const WIDE = 'hidden @3xl:table-cell'
+
 const COLUMNS: TableColumn[] = [
-  { key: 'instrument', label: 'Instrumento' },
-  { key: 'scoreType', label: 'Escore', class: 'w-28' },
+  { key: 'instrument', label: 'Instrumento', class: '@md:min-w-36' },
+  { key: 'scoreType', label: 'Escore', class: 'w-24 hidden @md:table-cell' },
   { key: 'value', label: 'Valor', align: 'right', class: 'w-20' },
-  { key: 'classification', label: 'Classificação', class: 'w-44' },
-  { key: 'status', label: 'Situação', class: 'w-28' },
-  { key: 'notes', label: 'Observação' },
+  { key: 'classification', label: 'Classificação', class: 'w-36' },
+  { key: 'status', label: 'Situação', class: `w-28 ${WIDE}` },
+  { key: 'notes', label: 'Observação', class: WIDE },
   { key: 'actions', class: 'w-20' }
 ]
 
@@ -51,8 +54,17 @@ const emit = defineEmits<{
 
 const catalog = useCatalogStore()
 
+function parentOf(result: ResultRow): string {
+  const parentId = catalog.instrumentById.get(result.instrumentId)?.parentId
+  return props.instrumentLabel === 'path' && parentId ? catalog.instrumentPath(parentId) : ''
+}
+
+function details(result: ResultRow): string {
+  const status = result.status === 'applied' ? null : RESULT_STATUS_LABELS[result.status]
+  return [status, result.notes].filter(Boolean).join(' · ')
+}
+
 function labelOf(result: ResultRow): string {
-  if (props.instrumentLabel === 'path') return catalog.instrumentPath(result.instrumentId)
   return catalog.instrumentById.get(result.instrumentId)?.name ?? result.instrumentName
 }
 
@@ -63,19 +75,28 @@ function formatValue(result: ResultRow): string {
 </script>
 
 <template>
-  <BaseCard class="overflow-x-auto">
+  <BaseCard class="@container overflow-x-auto">
     <BaseTable :columns="COLUMNS">
       <template v-for="result in rows" :key="result.id">
         <tr v-if="editingId !== result.id">
           <td class="text-fg">
             {{ labelOf(result) }}
             <AlsoAssessesTag :functions="result.secondaryFunctions" />
+            <span v-if="parentOf(result) !== ''" class="block text-xs text-fg-subtle">
+              {{ parentOf(result) }}
+            </span>
+            <span v-if="details(result) !== ''" class="block text-xs text-fg-muted @3xl:hidden">
+              {{ details(result) }}
+            </span>
           </td>
-          <td class="text-fg-muted">
+          <td class="hidden text-fg-muted @md:table-cell">
             {{ SCORE_TYPE_SHORT_LABELS[result.scoreType] }}
           </td>
           <td class="text-right tabular font-medium text-fg">
             {{ formatValue(result) }}
+            <span class="block text-xs font-normal text-fg-subtle @md:hidden">
+              {{ SCORE_TYPE_SHORT_LABELS[result.scoreType] }}
+            </span>
           </td>
           <td>
             <ClassificationBadge
@@ -84,10 +105,10 @@ function formatValue(result: ResultRow): string {
               :overridden="result.manuallyOverridden"
             />
           </td>
-          <td class="text-fg-muted">
+          <td class="text-fg-muted" :class="WIDE">
             {{ RESULT_STATUS_LABELS[result.status] }}
           </td>
-          <td class="text-fg-subtle">{{ result.notes ?? '' }}</td>
+          <td class="text-fg-subtle" :class="WIDE">{{ result.notes ?? '' }}</td>
           <td class="text-right">
             <span class="inline-flex gap-1">
               <BaseIconButton

@@ -46,7 +46,7 @@ export interface ImpactCount {
 /**
  * Contagem de vínculos do modal de confirmação (§6.3).
  *
- * Deliberadamente mutável: o valor atravessa o IPC, e o schema Zod do contrato
+ * Deliberadamente mutável: o valor atravessa a API, e o schema Zod do contrato
  * descreve arrays comuns. Marcar `readonly` aqui só criaria um cast em cada
  * handler.
  */

@@ -29,7 +29,7 @@ export interface RangeOwnerNode {
  *
  * `validateReparent` já impede criar ciclo, então isto nunca deveria disparar —
  * existe para que um banco corrompido à mão devolva uma resposta errada em vez
- * de travar o processo principal num laço infinito.
+ * de travar o servidor num laço infinito.
  */
 const MAX_DEPTH = 100
 

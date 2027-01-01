@@ -3,7 +3,7 @@
  *
  * Vive num arquivo próprio, e não em `entities.ts`, porque não é uma entidade:
  * é um view-model agregado, montado a partir de resultados, instrumentos e
- * funções cognitivas. Está aqui, e não no processo principal, por dois motivos
+ * funções cognitivas. Está aqui, e não no servidor, por dois motivos
  * que se reforçam — é o schema de saída do canal `results:overview`, validado
  * na fronteira, e é a partir destes tipos que os construtores de gráfico em
  * `@shared/charts` desenham. Uma definição só serve os dois lados e o PDF.

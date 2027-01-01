@@ -3,7 +3,7 @@
  *
  * Separa a consulta ao banco da geração de HTML: os templates recebem um
  * view-model pronto e não fazem I/O. É o que permite testar a montagem sem
- * Electron e o serializador sem banco.
+ * Chromium e o serializador sem banco.
  */
 
 import { first } from '../db/gateway'

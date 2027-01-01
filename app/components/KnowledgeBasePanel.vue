@@ -250,14 +250,14 @@ async function confirmDelete(): Promise<void> {
         >
           Reindexar
         </BaseButton>
-        <BaseButton variant="link-danger" size="sm" @click="askDelete(document)"
-          >Excluir</BaseButton
-        >
+        <BaseButton variant="link-danger" size="sm" @click="askDelete(document)">
+          Excluir
+        </BaseButton>
       </li>
     </ul>
 
     <BaseDialog v-model:open="renameOpen" title="Renomear documento">
-      <form @submit.prevent="confirmRename">
+      <form id="knowledge-base-panel-form" @submit.prevent="confirmRename">
         <BaseField
           id="knowledge-title"
           label="Título"
@@ -271,7 +271,8 @@ async function confirmDelete(): Promise<void> {
         <BaseButton
           variant="primary"
           :disabled="renameTitle.trim().length === 0"
-          @click="confirmRename"
+          type="submit"
+          form="knowledge-base-panel-form"
         >
           Salvar
         </BaseButton>

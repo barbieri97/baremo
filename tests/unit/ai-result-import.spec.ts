@@ -16,7 +16,6 @@ import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
 import { openTestDatabase } from '../helpers/db'
 import type { TestDatabase } from '../helpers/db'
-import type { BaremoDatabase } from '../../server/db/gateway'
 import {
   assessmentResults,
   assessments,

@@ -17,7 +17,7 @@ import { nowIso } from './helpers'
 
 type Row = typeof aiSkills.$inferSelect
 
-/** Nome já usado por outra skill — erro legível, não a constraint do SQLite. */
+/** Nome já usado por outra skill — erro legível, não a restrição do banco. */
 export class SkillNameTakenError extends Error {
   constructor(name: string) {
     super(`Já existe uma skill chamada "/${name}".`)

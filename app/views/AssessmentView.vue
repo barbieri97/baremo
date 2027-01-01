@@ -311,8 +311,8 @@ async function saveMeta(): Promise<void> {
     <section v-if="tab === 'resultados'">
       <SectionHeader title="Resultados" :count="results.length" class="mb-3">
         <template #description>
-          A classificação e a cor são gravadas no momento do lançamento. Alterar as faixas depois
-          não altera resultados já registrados — use "Reprocessar classificações" para isso.
+          Mudar as faixas não altera resultados já lançados. Para atualizá-los, use “Reprocessar
+          classificações” no menu.
         </template>
         <template #actions>
           <BaseSegmented
@@ -449,7 +449,7 @@ async function saveMeta(): Promise<void> {
     </BaseDialog>
 
     <BaseDialog v-model:open="metaOpen" title="Dados da avaliação">
-      <form class="space-y-4" @submit.prevent="saveMeta">
+      <form id="assessment-view-form" class="space-y-4" @submit.prevent="saveMeta">
         <BaseField id="meta-date" label="Data">
           <BaseInput v-model="metaForm.date" type="date" required />
         </BaseField>
@@ -466,7 +466,7 @@ async function saveMeta(): Promise<void> {
 
       <template #footer>
         <BaseButton variant="ghost" @click="metaOpen = false">Cancelar</BaseButton>
-        <BaseButton variant="primary" @click="saveMeta">Salvar</BaseButton>
+        <BaseButton variant="primary" type="submit" form="assessment-view-form">Salvar</BaseButton>
       </template>
     </BaseDialog>
   </div>

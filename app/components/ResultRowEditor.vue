@@ -153,7 +153,7 @@ const valueError = computed(() => {
   return validateScoreValue(parsedValue.value, scoreType.value)?.message ?? null
 })
 
-/** Prévia da classificação, com a mesma função que o processo principal usa. */
+/** Prévia da classificação, com a mesma função que o servidor usa. */
 const preview = computed(() => {
   if (overriding.value) {
     return { name: overrideName.value || null, colorHex: overrideColor.value }

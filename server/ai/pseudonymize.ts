@@ -9,7 +9,7 @@
  *
  * O conflito aparente com a redação de documentos se resolve pelos tokens do
  * §9.2: o agente escreve `{{paciente.nome}}`, e o editor resolve o token
- * localmente, no processo principal, na hora de exportar. O nome real nunca
+ * localmente, no servidor, na hora de exportar. O nome real nunca
  * precisa sair da máquina para o documento sair correto.
  */
 

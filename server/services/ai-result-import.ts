@@ -2,7 +2,7 @@
  * `registrar_resultados` — o assistente propõe lançar escores, o profissional
  * decide linha a linha (spec §10.6).
  *
- * Vive fora de `src/main/ai/**` porque precisa dos repositórios gerais de
+ * Vive fora de `server/ai/**` porque precisa dos repositórios gerais de
  * avaliação e resultado, que o orquestrador não pode importar (§10.5, camada 2).
  * A gravação passa por `saveResults`: a mesma validação de domínio, o mesmo
  * snapshot de classificação e a mesma transação do lançamento pelo formulário.

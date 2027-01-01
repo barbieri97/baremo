@@ -491,12 +491,12 @@ function startNew(): void {
       title="Renomear conversa"
       @update:open="(value) => !value && (renaming = null)"
     >
-      <form v-if="renaming !== null" @submit.prevent="saveName">
+      <form id="assistant-chat-form" v-if="renaming !== null" @submit.prevent="saveName">
         <BaseField label="Nome"><BaseInput v-model="renaming.title" maxlength="200" /></BaseField>
       </form>
       <template #footer>
         <BaseButton variant="ghost" @click="renaming = null">Cancelar</BaseButton>
-        <BaseButton variant="primary" @click="saveName">Salvar</BaseButton>
+        <BaseButton variant="primary" type="submit" form="assistant-chat-form">Salvar</BaseButton>
       </template>
     </BaseDialog>
 

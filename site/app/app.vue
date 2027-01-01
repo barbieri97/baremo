@@ -32,7 +32,7 @@ const dados = {
       url: `${siteUrl}/`,
       image: `${siteUrl}/og.png`,
       applicationCategory: 'BusinessApplication',
-      operatingSystem: 'Windows, macOS, Linux',
+      operatingSystem: 'Navegador',
       inLanguage: 'pt-BR'
     },
     {
@@ -80,7 +80,7 @@ if (import.meta.server) useHead({ link: [fonte(interUrl), fonte(serifUrl)] })
           <h1>{{ TITULO }}</h1>
           <p>{{ RESUMO }}</p>
           <a class="botao" :href="ACAO.url">{{ ACAO.rotulo }}</a>
-          <p class="nota">Para Windows, macOS e Linux.</p>
+          <p class="nota">Funciona no navegador, sem instalar nada.</p>
         </div>
         <CenaAbertura />
       </section>

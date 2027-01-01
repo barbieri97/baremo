@@ -11,7 +11,7 @@
  * diff por palavra dá diferença bonita e decisão ruim — a unidade que o
  * profissional revisa e assina é o parágrafo.
  *
- * Função pura, sem I/O: roda igual no processo principal e no renderer.
+ * Função pura, sem I/O: roda igual no servidor e no renderer.
  */
 
 export type BlockChangeKind = 'keep' | 'insert' | 'delete' | 'replace'

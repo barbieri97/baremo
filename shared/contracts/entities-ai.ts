@@ -2,7 +2,7 @@
  * Entidades do módulo de IA (spec §4.11, §10).
  *
  * Separadas das demais porque carregam uma regra própria: nada aqui pode
- * carregar a chave de API para fora do processo principal (§10.1, princípio 2).
+ * carregar a chave de API para fora do servidor (§10.1, princípio 2).
  * Os schemas expostos ao renderer descrevem estado e metadados, nunca segredo.
  */
 
@@ -141,7 +141,7 @@ export const AI_SKILL_ORIGINS = ['user', 'agent'] as const
 export type AiSkillOrigin = (typeof AI_SKILL_ORIGINS)[number]
 
 /**
- * O que define uma skill. O MESMO schema valida o IPC das configurações e a
+ * O que define uma skill. O MESMO schema valida o pedido das configurações e a
  * tool `criar_skill` do agente — os limites não podem divergir entre os dois.
  */
 export const aiSkillInputSchema = z.object({
@@ -187,7 +187,7 @@ export type AiSkill = z.infer<typeof aiSkillSchema>
 
 /**
  * Uma linha da proposta de `registrar_resultados`, como o diálogo de confirmação
- * a mostra. Calculada no processo principal, com as mesmas validações e a mesma
+ * a mostra. Calculada no servidor, com as mesmas validações e a mesma
  * classificação do formulário — o renderer só devolve os índices aceitos.
  */
 /**

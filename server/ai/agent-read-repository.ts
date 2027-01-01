@@ -4,7 +4,7 @@
  * Esta é a camada 2 das quatro do isolamento por paciente:
  *
  *  1. nenhuma tool declara `patientId` no schema exposto ao modelo — o ID vem do
- *     contexto de sessão, no processo principal;
+ *     contexto de sessão, no servidor;
  *  2. **este repositório recebe o `patientId` no construtor e injeta o filtro em
  *     TODA consulta**; os repositórios gerais do app não são alcançáveis pelo
  *     orquestrador, o que é imposto por `no-restricted-imports` no ESLint;
@@ -719,7 +719,7 @@ export class AgentReadRepository {
     }))
   }
 
-  /** Nome real do paciente — só para uso local no processo principal. */
+  /** Nome real do paciente — só para uso local no servidor. */
   async patientFullNameForLocalUse(): Promise<string> {
     const row = await first(
       this.handle.db

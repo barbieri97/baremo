@@ -189,7 +189,7 @@ async function confirmDelete(): Promise<void> {
     </BaseCard>
 
     <BaseDialog v-model:open="createOpen" title="Novo documento">
-      <form class="space-y-4" @submit.prevent="create">
+      <form id="documents-panel-form" class="space-y-4" @submit.prevent="create">
         <BaseField id="document-type" label="Tipo">
           <BaseSelect v-model="form.type" @change="onTypeChange">
             <option v-for="type in DOCUMENT_TYPES" :key="type" :value="type">
@@ -214,7 +214,9 @@ async function confirmDelete(): Promise<void> {
 
       <template #footer>
         <BaseButton variant="ghost" @click="createOpen = false">Cancelar</BaseButton>
-        <BaseButton variant="primary" :loading="creating" @click="create">Criar</BaseButton>
+        <BaseButton variant="primary" :loading="creating" type="submit" form="documents-panel-form"
+          >Criar</BaseButton
+        >
       </template>
     </BaseDialog>
 

@@ -3,7 +3,7 @@
  *
  * Os handlers são finos de propósito — resolvem o handle do banco, chamam o
  * repositório e auditam o que precisa ser auditado. A regra de negócio fica nos
- * repositórios e serviços, onde os testes a alcançam sem Electron.
+ * repositórios e serviços, onde os testes a alcançam sem servidor HTTP.
  */
 
 import { rm } from 'node:fs/promises'

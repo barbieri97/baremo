@@ -301,7 +301,7 @@ async function generateComparison(): Promise<void> {
     />
 
     <BaseDialog v-model:open="assessmentOpen" title="Nova avaliação">
-      <form class="space-y-4" @submit.prevent="createAssessment">
+      <form id="patient-view-form" class="space-y-4" @submit.prevent="createAssessment">
         <BaseField id="assessment-date" label="Data da avaliação">
           <BaseInput v-model="assessmentForm.date" type="date" required />
         </BaseField>
@@ -315,7 +315,12 @@ async function generateComparison(): Promise<void> {
 
       <template #footer>
         <BaseButton variant="ghost" @click="assessmentOpen = false">Cancelar</BaseButton>
-        <BaseButton variant="primary" :loading="savingAssessment" @click="createAssessment">
+        <BaseButton
+          variant="primary"
+          :loading="savingAssessment"
+          type="submit"
+          form="patient-view-form"
+        >
           Criar avaliação
         </BaseButton>
       </template>

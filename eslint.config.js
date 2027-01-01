@@ -16,7 +16,7 @@ import globals from 'globals'
  *    quem formata. Deixar as duas ligadas gera briga por quebra de linha sem
  *    nenhum ganho.
  */
-/** §10.5, camada 2 — ver o bloco de `src/main/ai/**` abaixo. */
+/** §10.5, camada 2 — ver o bloco de `server/ai/**` abaixo. */
 const PATIENT_ISOLATION = {
   group: [
     '**/repositories/patients',
@@ -31,21 +31,24 @@ const PATIENT_ISOLATION = {
     'O módulo de IA lê dados de paciente exclusivamente pelo AgentReadRepository (§10.5). Importar um repositório geral aqui quebra o isolamento por paciente.'
 }
 
-/**
- * O SDK de cada empresa de IA mora só no adaptador dela, em
- * `src/main/ai/providers/`. Fora dali o app fala a interface neutra de
- * `providers/types.ts` — é o que permite trocar de provedor sem caçar
- * `import` pelo código.
- */
-const PROVIDER_SDKS = {
-  group: ['@google/genai', '@anthropic-ai/sdk', 'openai'],
-  message:
-    'SDK de provedor de IA só pode ser importado pelo adaptador em src/main/ai/providers/. Use a interface AiProvider.'
+/** O SDK de IA mora só em `server/ai/gateway.ts` e na transcrição. */
+const AI_SDK = {
+  group: ['ai', '@ai-sdk/*'],
+  allowTypeImports: true,
+  message: 'Chame a IA por server/ai/gateway.ts.'
 }
 
 export default ts.config(
   {
-    ignores: ['site/**', 'out/**', 'dist/**', 'node_modules/**', 'test-results/**', 'playwright-report/**']
+    ignores: [
+      'site/**',
+      '.nuxt/**',
+      '.output/**',
+      '.data/**',
+      'node_modules/**',
+      'test-results/**',
+      'playwright-report/**'
+    ]
   },
   js.configs.recommended,
   ...ts.configs.recommended,
@@ -71,6 +74,7 @@ export default ts.config(
       // Formatação — território do Prettier.
       'vue/max-attributes-per-line': 'off',
       'vue/singleline-html-element-content-newline': 'off',
+      'vue/multiline-html-element-content-newline': 'off',
       'vue/html-self-closing': 'off',
       'vue/html-indent': 'off',
       'vue/html-closing-bracket-newline': 'off',
@@ -104,36 +108,36 @@ export default ts.config(
      * próprio módulo de IA continuam acessíveis: eles não expõem dado clínico
      * de terceiros.
      */
-    files: ['src/main/ai/**/*.ts'],
+    files: ['server/ai/**/*.ts'],
     rules: {
-      'no-restricted-imports': [
+      '@typescript-eslint/no-restricted-imports': [
         'error',
-        {
-          patterns: [PATIENT_ISOLATION, PROVIDER_SDKS]
-        }
+        { patterns: [PATIENT_ISOLATION, AI_SDK] }
       ]
     }
   },
 
   {
-    // O repositório do agente é justamente quem tem permissão para montar as
-    // consultas — com o filtro por paciente aplicado em todas elas.
-    files: ['src/main/ai/agent-read-repository.ts'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [PROVIDER_SDKS] }] }
+    // O repositório do agente monta as consultas, com o filtro por paciente.
+    files: ['server/ai/agent-read-repository.ts'],
+    rules: { '@typescript-eslint/no-restricted-imports': ['error', { patterns: [AI_SDK] }] }
   },
 
   {
-    // Os adaptadores importam o SDK da sua empresa — e só isso a mais: o
-    // isolamento por paciente continua valendo dentro deles. No flat config a
-    // regra do último bloco SUBSTITUI a anterior, por isso a lista é refeita.
-    files: ['src/main/ai/providers/**/*.ts'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [PATIENT_ISOLATION] }] }
+    files: ['server/ai/gateway.ts'],
+    rules: {
+      '@typescript-eslint/no-restricted-imports': ['error', { patterns: [PATIENT_ISOLATION] }]
+    }
   },
 
   {
-    // Fora do módulo de IA, nenhum SDK de provedor.
-    files: ['src/**/*.{ts,vue}'],
-    ignores: ['src/main/ai/**'],
-    rules: { 'no-restricted-imports': ['error', { patterns: [PROVIDER_SDKS] }] }
+    // As consultas ao banco são assíncronas: um `await` esquecido perderia uma
+    // gravação em silêncio, ou a faria fora da transação.
+    files: ['server/**/*.ts'],
+    languageOptions: { parserOptions: { project: './.nuxt/tsconfig.server.json' } },
+    rules: {
+      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-misused-promises': 'error'
+    }
   }
 )

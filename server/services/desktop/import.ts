@@ -378,7 +378,7 @@ async function unpack(path: string, folder: string, files: Map<string, string>):
         extract(entry).then(() => zip.readEntry(), reject)
       })
       zip.on('end', resolve)
-      zip.on('error', reject)
+      zip.on('error', () => reject(invalid('Este .zip está danificado ou tem nomes inválidos.')))
       zip.readEntry()
     })
   } finally {

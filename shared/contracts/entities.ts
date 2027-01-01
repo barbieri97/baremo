@@ -2,8 +2,8 @@
  * Schemas Zod das entidades do domínio (spec §4).
  *
  * São a fonte única de verdade: o schema Drizzle é escrito para casar com eles,
- * os contratos de IPC os reutilizam, e os tipos TypeScript do renderer são
- * inferidos daqui. Um campo que não existe aqui não atravessa a fronteira IPC.
+ * os contratos da API os reutilizam, e os tipos TypeScript do renderer são
+ * inferidos daqui. Um campo que não existe aqui não atravessa a fronteira da API.
  */
 
 import { z } from 'zod'

@@ -199,7 +199,7 @@ async function confirmDeleteSkill(): Promise<void> {
     :title="skillDraft.id === null ? 'Nova skill' : 'Editar skill'"
     wide
   >
-    <form class="space-y-4" @submit.prevent="saveSkillDraft">
+    <form id="skills-panel-form" class="space-y-4" @submit.prevent="saveSkillDraft">
       <BaseField
         id="skill-name"
         label="Nome"
@@ -252,7 +252,8 @@ async function confirmDeleteSkill(): Promise<void> {
         variant="primary"
         :disabled="!canSaveSkill"
         :loading="savingSkill"
-        @click="saveSkillDraft"
+        type="submit"
+        form="skills-panel-form"
       >
         Salvar skill
       </BaseButton>

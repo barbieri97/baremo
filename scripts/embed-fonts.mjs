@@ -1,12 +1,9 @@
 /**
- * Gera `src/main/pdf/fonts.generated.ts` a partir dos `.woff2` do @fontsource.
+ * Gera `server/pdf/fonts.generated.ts` a partir dos `.woff2` do @fontsource.
  *
  * A janela de impressão roda sob `default-src 'none'` com `font-src data:`: a
  * fonte não pode ser buscada na rede nem lida do disco pelo Chromium, ela tem
- * de viajar embutida no CSS como data URI. E o `electron-builder.yml` empacota
- * apenas `out/**` e `package.json`, com o processo principal bundlado por
- * rollup — um `.woff2` lido do disco em runtime exigiria configuração extra de
- * empacotamento que um módulo `.ts` gerado dispensa.
+ * de viajar embutida no CSS como data URI.
  *
  * O arquivo gerado é COMMITADO. Rode este script apenas ao trocar de fonte:
  *
@@ -74,6 +71,6 @@ const header = `/**
 
 `
 
-await writeFile(join(root, 'src/main/pdf/fonts.generated.ts'), header + parts.join('\n'), 'utf8')
+await writeFile(join(root, 'server/pdf/fonts.generated.ts'), header + parts.join('\n'), 'utf8')
 
 console.log(`fonts.generated.ts atualizado — ${FACES.length} faces, ${Math.round(total / 1024)} KB`)

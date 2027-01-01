@@ -53,9 +53,9 @@ async function submit(): Promise<void> {
     <BaseField label="Repita a nova senha" :error="mismatch ? 'As senhas não são iguais.' : null">
       <BaseInput v-model="form.repeat" type="password" autocomplete="new-password" required />
     </BaseField>
-    <BaseAlert v-if="problem !== null" tone="danger" size="sm" role="alert">{{
-      problem
-    }}</BaseAlert>
+    <BaseAlert v-if="problem !== null" tone="danger" size="sm" role="alert">
+      {{ problem }}
+    </BaseAlert>
     <BaseButton type="submit" variant="primary" class="w-full" :loading="busy">
       Salvar nova senha
     </BaseButton>

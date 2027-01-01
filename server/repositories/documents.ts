@@ -64,7 +64,7 @@ export async function listDocuments(
         .orderBy(desc(documents.updatedAt))
     )
       // A listagem omite o conteúdo de propósito: um documento longo multiplicado
-      // por dezenas de linhas encheria o payload do IPC sem a tela usar nada disso.
+      // por dezenas de linhas encheria o resposta sem a tela usar nada disso.
       .map((row) => omitContent(toDocument(row)))
   )
 }

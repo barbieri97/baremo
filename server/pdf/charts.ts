@@ -3,7 +3,7 @@
  *
  * A janela de impressão roda com `javascript: false` e CSP `default-src 'none'`
  * (ver `render.ts`): nenhuma biblioteca de gráfico executa lá dentro. O ECharts
- * entra por outro caminho — o modo SSR, que roda aqui no processo principal, sem
+ * entra por outro caminho — o modo SSR, que roda aqui no servidor, sem
  * DOM, e devolve uma string de SVG que viaja embutida no HTML como qualquer
  * outra marcação.
  *

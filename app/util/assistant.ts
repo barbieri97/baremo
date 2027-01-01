@@ -18,7 +18,7 @@ import type {
   ChatRequest
 } from '@shared/contracts/entities-ai'
 
-// eslint-disable-next-line @typescript-eslint/explicit-function-return-type -- o tipo é o próprio objeto
+ 
 export function useAssistant(patientId: string, screen: () => ChatRequest['screen']) {
   const appStore = useAppStore()
   const catalog = useCatalogStore()

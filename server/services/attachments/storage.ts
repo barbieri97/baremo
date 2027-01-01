@@ -1,7 +1,7 @@
 /**
  * Armazenamento endereçado por conteúdo (spec §8.3, ADR-003).
  *
- * Os blobs vão para o filesystem, não para BLOB no SQLite: o `.db` precisa
+ * Os blobs vão para o filesystem, não para o banco: a cópia dele precisa
  * continuar pequeno, porque o backup preventivo antes de cada migration (§14.3)
  * ficaria inviável com centenas de MB de anexos dentro dele. O custo aceito é
  * que o backup do banco não cobre os arquivos — compensado pela exportação de

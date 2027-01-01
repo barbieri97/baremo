@@ -52,7 +52,6 @@ import {
 } from './entities-ai'
 import {
   knowledgeDocumentSchema,
-  knowledgeImportResultSchema,
   knowledgeOverviewSchema
 } from './entities-knowledge'
 import { catalogDraftReviewSchema, catalogDraftSchema, catalogImportPlanSchema } from './catalog'

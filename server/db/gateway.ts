@@ -9,7 +9,7 @@
 import { sql } from 'drizzle-orm'
 import type { PgDatabase } from 'drizzle-orm/pg-core'
 import type { PgQueryResultHKT } from 'drizzle-orm/pg-core'
-import * as schema from './schema'
+import type * as schema from './schema'
 
 export type DrizzleDb = PgDatabase<PgQueryResultHKT, typeof schema>
 

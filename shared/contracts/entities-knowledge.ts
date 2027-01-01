@@ -3,7 +3,7 @@
  *
  * Bibliografia do profissional — normas, manuais, artigos —, global e sem
  * vínculo com paciente. O renderer só vê metadados e o progresso da indexação;
- * o texto dos trechos fica no processo principal.
+ * o texto dos trechos fica no servidor.
  */
 
 import { z } from 'zod'

@@ -33,6 +33,7 @@ const open = defineModel<boolean>('open', { required: true })
     <DialogPortal>
       <DialogOverlay class="fixed inset-0 z-40 bg-scrim/40" />
       <DialogContent
+        v-bind="description ? {} : { 'aria-describedby': undefined }"
         :class="[
           'fixed left-1/2 top-1/2 z-50 max-h-[85vh] w-[92vw] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-surface bg-surface shadow-xl',
           wide ? 'max-w-3xl' : 'max-w-lg'

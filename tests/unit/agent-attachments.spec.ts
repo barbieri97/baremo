@@ -12,7 +12,6 @@ import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { openTestDatabase } from '../helpers/db'
 import type { TestDatabase } from '../helpers/db'
-import type { BaremoDatabase } from '../../server/db/gateway'
 import { assessments, attachments, patients } from '../../server/db/schema'
 import { AgentReadRepository } from '../../server/ai/agent-read-repository'
 

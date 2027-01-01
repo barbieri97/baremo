@@ -138,7 +138,7 @@ const NODE_RENDERERS: Readonly<Record<string, NodeRenderer>> = {
    *
    * É isto que reconcilia a pseudonimização do §10.3 com a redação de
    * documentos: o agente escreve `{{paciente.nome}}`, e o nome real só entra
-   * aqui, no processo principal, sem nunca ter saído da máquina.
+   * aqui, no servidor, sem nunca ter saído da máquina.
    */
   variable: (node, context) => {
     const token = node.attrs?.['token']

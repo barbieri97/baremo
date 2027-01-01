@@ -20,7 +20,7 @@ import type { Patient } from '@shared/contracts/entities'
 
 const COLUMNS: TableColumn[] = [
   { key: 'name', label: 'Nome' },
-  { key: 'age', label: 'Idade' },
+  { key: 'age', label: 'Idade', class: 'max-sm:hidden' },
   { key: 'birth', label: 'Nascimento', class: 'max-lg:hidden' },
   { key: 'last', label: 'Última avaliação' },
   { key: 'count', label: 'Avaliações', align: 'right' },
@@ -121,8 +121,11 @@ async function onCreated(patient: Patient): Promise<void> {
           <td class="font-medium text-fg">
             {{ patient.fullName }}
             <BaseBadge v-if="patient.archivedAt !== null" class="ml-1">Arquivado</BaseBadge>
+            <span class="block text-xs font-normal text-fg-subtle sm:hidden">
+              {{ currentAge(patient) }}
+            </span>
           </td>
-          <td class="text-fg-muted">{{ currentAge(patient) }}</td>
+          <td class="whitespace-nowrap text-fg-muted max-sm:hidden">{{ currentAge(patient) }}</td>
           <td class="tabular text-fg-muted max-lg:hidden">
             {{ patient.birthDate !== null ? formatIsoDate(patient.birthDate) : '—' }}
           </td>

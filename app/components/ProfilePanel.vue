@@ -138,7 +138,7 @@ async function downscaleToPng(file: File): Promise<string> {
       </BaseField>
 
       <div class="sm:col-span-2 flex justify-end">
-        <BaseButton variant="primary" :loading="savingProfile" @click="saveProfile">
+        <BaseButton variant="primary" :loading="savingProfile" type="submit">
           Salvar perfil
         </BaseButton>
       </div>
