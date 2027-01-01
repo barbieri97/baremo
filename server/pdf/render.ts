@@ -42,8 +42,9 @@ function launch(): Promise<Browser> {
   browser ??= chromium
     .launch({
       ...(process.env['CHROMIUM_PATH'] ? { executablePath: process.env['CHROMIUM_PATH'] } : {}),
-      // O contêiner roda sem root e sem user namespaces; o conteúdo não executa script.
-      args: process.env['CHROMIUM_NO_SANDBOX'] === '1' ? ['--no-sandbox'] : []
+      // O contêiner roda sem root e sem user namespaces, que o sandbox exige. O
+      // conteúdo não executa script nem acessa a rede.
+      chromiumSandbox: false
     })
     .then((opened) => {
       opened.on('disconnected', () => (browser = null))
