@@ -1,0 +1,44 @@
+# Uso: npm run segredos && docker compose up -d --build
+name: baremo-web
+
+services:
+  app:
+    build: .
+    image: baremo-web
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      DATABASE_URL: postgres://baremo:${POSTGRES_PASSWORD:?rode npm run segredos}@db:5432/baremo
+      BAREMO_SECRET: ${BAREMO_SECRET:?rode npm run segredos}
+      TRANSCRIPTION_MODE: ${TRANSCRIPTION_MODE:-gateway}
+      AI_GATEWAY_BASE_URL: ${AI_GATEWAY_BASE_URL:-}
+      AI_GATEWAY_MODELS_URL: ${AI_GATEWAY_MODELS_URL:-}
+    ports:
+      - '127.0.0.1:${BAREMO_PORT:-3030}:3000'
+    volumes:
+      - arquivos:/dados
+    # O Chromium usa memória compartilhada para montar os PDFs.
+    shm_size: 512mb
+    security_opt:
+      - no-new-privileges:true
+
+  db:
+    image: pgvector/pgvector:pg18
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: baremo
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?rode npm run segredos}
+      POSTGRES_DB: baremo
+    volumes:
+      - banco:/var/lib/postgresql
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U baremo -d baremo']
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  arquivos:
+  banco:

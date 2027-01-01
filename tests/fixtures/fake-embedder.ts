@@ -7,8 +7,8 @@
  * modelo real.
  */
 
-import { EMBEDDING_DIMENSIONS } from '../../src/main/services/knowledge/embedder'
-import type { Embedder, EmbeddingKind } from '../../src/main/services/knowledge/embedder'
+import { EMBEDDING_DIMENSIONS } from '../../server/services/knowledge/embedder'
+import type { Embedder, EmbeddingKind } from '../../server/services/knowledge/embedder'
 
 export class FakeEmbedder implements Embedder {
   readonly calls: { texts: readonly string[]; kind: EmbeddingKind }[] = []

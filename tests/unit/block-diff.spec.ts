@@ -13,7 +13,7 @@ import {
   blockText,
   countChanges,
   diffBlocks
-} from '@shared/domain/block-diff'
+} from '../../shared/domain/block-diff'
 
 function paragraph(text: string): unknown {
   return { type: 'paragraph', content: [{ type: 'text', text }] }
@@ -24,11 +24,11 @@ function doc(...blocks: unknown[]): unknown {
 }
 
 describe('blockText', () => {
-  it('extrai o texto de um parágrafo', () => {
+  it('extrai o texto de um parágrafo', async () => {
     expect(blockText(paragraph('Olá mundo'))).toBe('Olá mundo')
   })
 
-  it('representa tokens pela forma que o usuário reconhece', () => {
+  it('representa tokens pela forma que o usuário reconhece', async () => {
     const node = {
       type: 'paragraph',
       content: [
@@ -39,7 +39,7 @@ describe('blockText', () => {
     expect(blockText(node)).toBe('Paciente: {{paciente.nome}}')
   })
 
-  it('dá um rótulo aos nós atômicos, que não têm texto', () => {
+  it('dá um rótulo aos nós atômicos, que não têm texto', async () => {
     // Sem isso, o usuário veria uma linha vazia no diff e não saberia o que está
     // aceitando.
     expect(blockText({ type: 'resultsBlock' })).toBe('[tabela de resultados]')
@@ -49,7 +49,7 @@ describe('blockText', () => {
 })
 
 describe('diffBlocks', () => {
-  it('marca blocos idênticos como keep', () => {
+  it('marca blocos idênticos como keep', async () => {
     const same = doc(paragraph('A'), paragraph('B'))
     const changes = diffBlocks(same, doc(paragraph('A'), paragraph('B')))
 
@@ -57,17 +57,17 @@ describe('diffBlocks', () => {
     expect(countChanges(changes)).toBe(0)
   })
 
-  it('detecta inserção', () => {
+  it('detecta inserção', async () => {
     const changes = diffBlocks(doc(paragraph('A')), doc(paragraph('A'), paragraph('B')))
     expect(changes.map((change) => change.kind)).toEqual(['keep', 'insert'])
   })
 
-  it('detecta remoção', () => {
+  it('detecta remoção', async () => {
     const changes = diffBlocks(doc(paragraph('A'), paragraph('B')), doc(paragraph('A')))
     expect(changes.map((change) => change.kind)).toEqual(['keep', 'delete'])
   })
 
-  it('une remoção seguida de inserção num único replace', () => {
+  it('une remoção seguida de inserção num único replace', async () => {
     // Ler "removeu X, inseriu Y" quando o que houve foi uma reescrita torna a
     // decisão mais difícil do que precisa.
     const changes = diffBlocks(doc(paragraph('texto antigo')), doc(paragraph('texto novo')))
@@ -78,12 +78,12 @@ describe('diffBlocks', () => {
     expect(changes[0]!.after).toBe('texto novo')
   })
 
-  it('ignora diferença apenas de espaço e caixa na comparação', () => {
+  it('ignora diferença apenas de espaço e caixa na comparação', async () => {
     const changes = diffBlocks(doc(paragraph('Texto  Igual')), doc(paragraph('texto igual')))
     expect(changes[0]!.kind).toBe('keep')
   })
 
-  it('preserva blocos intactos no meio de uma edição', () => {
+  it('preserva blocos intactos no meio de uma edição', async () => {
     const current = doc(paragraph('intro'), paragraph('meio'), paragraph('fim'))
     const proposed = doc(paragraph('intro'), paragraph('meio reescrito'), paragraph('fim'))
 
@@ -91,12 +91,12 @@ describe('diffBlocks', () => {
     expect(changes.map((change) => change.kind)).toEqual(['keep', 'replace', 'keep'])
   })
 
-  it('numera os índices em sequência', () => {
+  it('numera os índices em sequência', async () => {
     const changes = diffBlocks(doc(paragraph('A'), paragraph('B')), doc(paragraph('A2')))
     expect(changes.map((change) => change.index)).toEqual([0, 1])
   })
 
-  it('trata documento vazio dos dois lados', () => {
+  it('trata documento vazio dos dois lados', async () => {
     expect(diffBlocks(null, null)).toEqual([])
     expect(diffBlocks(doc(), doc())).toEqual([])
   })
@@ -107,7 +107,7 @@ describe('applyAcceptedChanges', () => {
   const proposed = doc(paragraph('mantido'), paragraph('reescrito'), paragraph('inserido'))
   const changes = diffBlocks(current, proposed)
 
-  it('aplica tudo quando tudo é aceito', () => {
+  it('aplica tudo quando tudo é aceito', async () => {
     const all = changes.filter((change) => change.kind !== 'keep').map((change) => change.index)
     const result = applyAcceptedChanges(changes, all)
 
@@ -118,7 +118,7 @@ describe('applyAcceptedChanges', () => {
     ])
   })
 
-  it('rejeitar TUDO devolve o documento atual, intacto', () => {
+  it('rejeitar TUDO devolve o documento atual, intacto', async () => {
     // A propriedade mais importante do módulo: recusar não pode custar texto.
     const result = applyAcceptedChanges(changes, [])
 
@@ -129,7 +129,7 @@ describe('applyAcceptedChanges', () => {
     ])
   })
 
-  it('aceita só o bloco escolhido e preserva o resto', () => {
+  it('aceita só o bloco escolhido e preserva o resto', async () => {
     const replace = changes.find((change) => change.kind === 'replace')!
     const result = applyAcceptedChanges(changes, [replace.index])
 
@@ -140,14 +140,14 @@ describe('applyAcceptedChanges', () => {
     ])
   })
 
-  it('rejeitar uma remoção mantém o bloco', () => {
+  it('rejeitar uma remoção mantém o bloco', async () => {
     const deletion = diffBlocks(doc(paragraph('A'), paragraph('B')), doc(paragraph('A')))
     const result = applyAcceptedChanges(deletion, [])
 
     expect((result.content as unknown[]).map(blockText)).toEqual(['A', 'B'])
   })
 
-  it('aceitar uma remoção apaga o bloco', () => {
+  it('aceitar uma remoção apaga o bloco', async () => {
     const deletion = diffBlocks(doc(paragraph('A'), paragraph('B')), doc(paragraph('A')))
     const target = deletion.find((change) => change.kind === 'delete')!
     const result = applyAcceptedChanges(deletion, [target.index])
@@ -155,7 +155,7 @@ describe('applyAcceptedChanges', () => {
     expect((result.content as unknown[]).map(blockText)).toEqual(['A'])
   })
 
-  it('nunca devolve documento sem blocos', () => {
+  it('nunca devolve documento sem blocos', async () => {
     // Um `doc` vazio quebra o editor ao reabrir.
     const removeAll = diffBlocks(doc(paragraph('único')), doc())
     const result = applyAcceptedChanges(
@@ -166,7 +166,7 @@ describe('applyAcceptedChanges', () => {
     expect((result.content as unknown[]).length).toBeGreaterThan(0)
   })
 
-  it('preserva o nó original, e não apenas o texto', () => {
+  it('preserva o nó original, e não apenas o texto', async () => {
     const withToken = {
       type: 'paragraph',
       content: [{ type: 'variable', attrs: { token: 'paciente.nome' } }]

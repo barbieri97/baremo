@@ -1,0 +1,4 @@
+{
+  "extends": "./tsconfig.server.json",
+  "include": ["server/**/*.ts", "shared/**/*.ts", "app/**/*.ts", "tests/unit/**/*.ts", "tests/security/**/*.ts", "tests/helpers/**/*.ts", ".nuxt/types/nitro-imports.d.ts"]
+}

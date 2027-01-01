@@ -17,14 +17,10 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { renderResultsReport } from '../../src/main/pdf/templates'
-import type { ResultsReportCharts } from '../../src/main/pdf/templates'
-import { sanitizeBody } from '../../src/main/pdf/document-html'
-import type {
-  FunctionSummary,
-  ResultPoint,
-  ResultsOverview
-} from '../../src/shared/contracts/results'
+import { renderResultsReport } from '../../server/pdf/templates'
+import type { ResultsReportCharts } from '../../server/pdf/templates'
+import { sanitizeBody } from '../../server/pdf/document-html'
+import type { FunctionSummary, ResultPoint, ResultsOverview } from '../../shared/contracts/results'
 
 function point(overrides: Partial<ResultPoint> = {}): ResultPoint {
   return {
@@ -148,7 +144,7 @@ const NO_CHARTS: ResultsReportCharts = {
 }
 
 describe('capa', () => {
-  it('traz os dados do prontuário e da avaliação', () => {
+  it('traz os dados do prontuário e da avaliação', async () => {
     const html = renderResultsReport(overview(), NO_CHARTS)
 
     expect(html).toContain('Resultados de Joana Ribeiro de Almeida')
@@ -165,7 +161,7 @@ describe('capa', () => {
     expect(html).toContain('Avaliação em duas sessões.')
   })
 
-  it('omite o bloco de um campo livre vazio em vez de imprimir o título sozinho', () => {
+  it('omite o bloco de um campo livre vazio em vez de imprimir o título sozinho', async () => {
     const html = renderResultsReport(
       overview({ complaint: null, notes: '   ', referralReason: null }),
       NO_CHARTS
@@ -176,7 +172,7 @@ describe('capa', () => {
     expect(html).not.toContain('Motivo do encaminhamento')
   })
 
-  it('marca como não informado o campo do prontuário que ficou em branco', () => {
+  it('marca como não informado o campo do prontuário que ficou em branco', async () => {
     const base = overview()
     const html = renderResultsReport(
       { ...base, patient: { ...base.patient, guardian: null, education: null } },
@@ -190,17 +186,17 @@ describe('capa', () => {
 })
 
 describe('panorama', () => {
-  it('emite um cartão por função', () => {
+  it('emite um cartão por função', async () => {
     const html = renderResultsReport(overview(), NO_CHARTS)
     expect(html.match(/class="fn-card"/g)).toHaveLength(3)
   })
 
-  it('escreve o nível médio com vírgula, como a tela', () => {
+  it('escreve o nível médio com vírgula, como a tela', async () => {
     const html = renderResultsReport(overview(), NO_CHARTS)
     expect(html).toContain('>1,7<')
   })
 
-  it('só alarma o rodapé do cartão quando há resultado abaixo do esperado', () => {
+  it('só alarma o rodapé do cartão quando há resultado abaixo do esperado', async () => {
     const html = renderResultsReport(overview(), NO_CHARTS)
 
     expect(html.match(/fn-card__foot--danger/g)).toHaveLength(1)
@@ -208,12 +204,12 @@ describe('panorama', () => {
     expect(html).toContain('Nenhum resultado abaixo do esperado')
   })
 
-  it('pinta a barra de calor com a cor do nível, em largura proporcional', () => {
+  it('pinta a barra de calor com a cor do nível, em largura proporcional', async () => {
     const html = renderResultsReport(overview(), NO_CHARTS)
     expect(html).toContain('width:100.00%;background-color:#C53030')
   })
 
-  it('não promete leitura por cor quando a função não tem nível', () => {
+  it('não promete leitura por cor quando a função não tem nível', async () => {
     const semNivel: FunctionSummary = {
       ...PRESERVADA,
       averageLevel: null,
@@ -226,7 +222,7 @@ describe('panorama', () => {
     expect(html).toContain('>—<')
   })
 
-  it('passa o SVG do radar adiante sem escapar', () => {
+  it('passa o SVG do radar adiante sem escapar', async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 360"></svg>'
     const html = renderResultsReport(overview(), { ...NO_CHARTS, radar: svg })
 
@@ -237,7 +233,7 @@ describe('panorama', () => {
 })
 
 describe('faixa de indicadores da capa', () => {
-  it('resume o caso com números do view-model', () => {
+  it('resume o caso com números do view-model', async () => {
     const html = renderResultsReport(overview(), NO_CHARTS)
 
     expect(html).toContain('class="kpi-strip"')
@@ -247,14 +243,14 @@ describe('faixa de indicadores da capa', () => {
     expect(html).toMatch(/kpi__fn-name">Memória de trabalho</)
   })
 
-  it('não elege a pseudofunção "sem função" como a mais rebaixada', () => {
+  it('não elege a pseudofunção "sem função" como a mais rebaixada', async () => {
     const semFuncao: FunctionSummary = { ...REBAIXADA, id: null, name: 'Sem função cognitiva' }
     const html = renderResultsReport(overview({ functions: [semFuncao, PRESERVADA] }), NO_CHARTS)
 
     expect(html).toMatch(/kpi__fn-name">Linguagem</)
   })
 
-  it('some quando não há resultado', () => {
+  it('some quando não há resultado', async () => {
     const html = renderResultsReport(
       overview({ totalResults: 0, functions: [], functionGroups: [] }),
       NO_CHARTS
@@ -266,7 +262,7 @@ describe('faixa de indicadores da capa', () => {
 describe('detalhe por função', () => {
   const group = overview().functionGroups[0]!
 
-  it('monta uma tabela só por função raiz, com as subfunções como linhas', () => {
+  it('monta uma tabela só por função raiz, com as subfunções como linhas', async () => {
     const html = renderResultsReport(
       overview({ functionGroups: [{ ...group, functions: [REBAIXADA, FRACIONARIA] }] }),
       NO_CHARTS
@@ -277,7 +273,7 @@ describe('detalhe por função', () => {
     expect(card.match(/class="subgroup-row"/g)).toHaveLength(2)
   })
 
-  it('omite a subfunção que só repete o nome da raiz', () => {
+  it('omite a subfunção que só repete o nome da raiz', async () => {
     const html = renderResultsReport(
       overview({
         functionGroups: [{ ...group, name: 'Linguagem', functions: [PRESERVADA] }]
@@ -287,7 +283,7 @@ describe('detalhe por função', () => {
     expect(html).not.toContain('class="subgroup-row"')
   })
 
-  it('só mostra a situação quando ela foge de "Aplicado"', () => {
+  it('só mostra a situação quando ela foge de "Aplicado"', async () => {
     const interrompido: FunctionSummary = {
       ...REBAIXADA,
       points: [point({ status: 'interrupted', statusLabel: 'Interrompido' })]
@@ -303,7 +299,7 @@ describe('detalhe por função', () => {
 })
 
 describe('por teste', () => {
-  it('põe a tabela e o gráfico de comparação no mesmo cartão', () => {
+  it('põe a tabela e o gráfico de comparação no mesmo cartão', async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 220"></svg>'
     const test = {
       instrumentId: '33333333-3333-4333-8333-333333333333',
@@ -338,7 +334,7 @@ describe('por teste', () => {
 })
 
 describe('relatório sem resultados', () => {
-  it('ainda entrega capa, aviso e assinatura', () => {
+  it('ainda entrega capa, aviso e assinatura', async () => {
     const html = renderResultsReport(
       overview({ totalResults: 0, functions: [], functionGroups: [] }),
       NO_CHARTS
@@ -352,7 +348,7 @@ describe('relatório sem resultados', () => {
 })
 
 describe('texto livre do usuário', () => {
-  it('escapa marcação vinda dos campos do domínio', () => {
+  it('escapa marcação vinda dos campos do domínio', async () => {
     const base = overview()
     const html = renderResultsReport(
       {
@@ -370,7 +366,7 @@ describe('texto livre do usuário', () => {
 })
 
 describe('sobrevivência ao sanitizador', () => {
-  it('mantém a estrutura e as cores de que o layout depende', () => {
+  it('mantém a estrutura e as cores de que o layout depende', async () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 360"><g></g></svg>'
     const clean = sanitizeBody(renderResultsReport(overview(), { ...NO_CHARTS, radar: svg }))
 

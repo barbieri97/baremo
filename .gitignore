@@ -1,7 +1,8 @@
 node_modules/
-out/
+.nuxt/
+.output/
+.data/
 dist/
-.vite/
 *.log
 .DS_Store
 test-results/
@@ -9,8 +10,3 @@ playwright-report/
 .env
 .env.local
 *.tsbuildinfo
-drizzle/
-
-# Saída do npm run preview:pdf
-preview-relatorio.html
-preview-relatorio.pdf

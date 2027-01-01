@@ -14,12 +14,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { openDatabase } from '../../src/main/db/gateway'
-import type { BaremoDatabase } from '../../src/main/db/gateway'
-import { runMigrations } from '../../src/main/db/migrate'
-import { seedIfEmpty } from '../../src/main/db/seed'
-import { instrumentSecondaryFunctions } from '../../src/main/db/schema'
-import { createPatient } from '../../src/main/repositories/patients'
+import { openTestDatabase } from '../helpers/db'
+import type { TestDatabase } from '../helpers/db'
+import type { BaremoDatabase } from '../../server/db/gateway'
+import { seedIfEmpty } from '../../server/db/seed'
+import { instrumentSecondaryFunctions } from '../../server/db/schema'
+import { createPatient } from '../../server/repositories/patients'
 import {
   cognitiveFunctionImpact,
   createCognitiveFunction,
@@ -27,16 +27,16 @@ import {
   deleteCognitiveFunction,
   getInstrument,
   updateInstrument
-} from '../../src/main/repositories/trees'
-import { createAssessment, listResults, saveResult } from '../../src/main/repositories/assessments'
-import { buildResultsOverview } from '../../src/main/services/results-overview'
-import { renderResultsReport } from '../../src/main/pdf/templates'
+} from '../../server/repositories/trees'
+import { createAssessment, listResults, saveResult } from '../../server/repositories/assessments'
+import { buildResultsOverview } from '../../server/services/results-overview'
+import { renderResultsReport } from '../../server/pdf/templates'
 import {
   alsoAssessesLabel,
   resolveFunctions,
   validateFunctions
-} from '../../src/shared/domain/instrument-functions'
-import type { InstrumentInput } from '../../src/shared/contracts/entities'
+} from '../../shared/domain/instrument-functions'
+import type { InstrumentInput } from '../../shared/contracts/entities'
 
 // ─── Domínio puro ────────────────────────────────────────────────────────────
 
@@ -54,7 +54,7 @@ describe('resolveFunctions', () => {
     { instrumentId: 'teste', cognitiveFunctionId: 'fluencia', order: 0 }
   ]
 
-  it('função própria: principal e secundárias do próprio nó, na ordem', () => {
+  it('função própria: principal e secundárias do próprio nó, na ordem', async () => {
     expect(resolveFunctions('teste', tree, links)).toEqual({
       primaryId: 'inibicao',
       secondaryIds: ['fluencia', 'fonologia'],
@@ -62,7 +62,7 @@ describe('resolveFunctions', () => {
     })
   })
 
-  it('sem função própria: herda do ancestral mais próximo, várias gerações acima', () => {
+  it('sem função própria: herda do ancestral mais próximo, várias gerações acima', async () => {
     expect(resolveFunctions('subteste', tree, links)).toEqual({
       primaryId: 'inibicao',
       secondaryIds: ['fluencia', 'fonologia'],
@@ -70,7 +70,7 @@ describe('resolveFunctions', () => {
     })
   })
 
-  it('sem nenhuma função na linhagem: tudo vazio', () => {
+  it('sem nenhuma função na linhagem: tudo vazio', async () => {
     expect(resolveFunctions('filho-solto', tree, links)).toEqual({
       primaryId: null,
       secondaryIds: [],
@@ -78,7 +78,7 @@ describe('resolveFunctions', () => {
     })
   })
 
-  it('principal própria bloqueia as secundárias do pai', () => {
+  it('principal própria bloqueia as secundárias do pai', async () => {
     expect(resolveFunctions('proprio', tree, links)).toEqual({
       primaryId: 'memoria',
       secondaryIds: [],
@@ -86,27 +86,27 @@ describe('resolveFunctions', () => {
     })
   })
 
-  it('instrumento desconhecido não quebra', () => {
+  it('instrumento desconhecido não quebra', async () => {
     expect(resolveFunctions('nao-existe', tree, links).primaryId).toBeNull()
   })
 })
 
 describe('validateFunctions', () => {
-  it('aceita principal sem secundárias e nenhuma das duas', () => {
+  it('aceita principal sem secundárias e nenhuma das duas', async () => {
     expect(validateFunctions('a', [])).toBeNull()
     expect(validateFunctions(null, [])).toBeNull()
   })
 
-  it('recusa secundária sem principal (F4)', () => {
+  it('recusa secundária sem principal (F4)', async () => {
     expect(validateFunctions(null, ['b'])).toBe('secondary_without_primary')
   })
 
-  it('recusa secundária repetindo a principal ou outra secundária (F1)', () => {
+  it('recusa secundária repetindo a principal ou outra secundária (F1)', async () => {
     expect(validateFunctions('a', ['a'])).toBe('duplicate')
     expect(validateFunctions('a', ['b', 'b'])).toBe('duplicate')
   })
 
-  it('monta a etiqueta', () => {
+  it('monta a etiqueta', async () => {
     expect(alsoAssessesLabel([])).toBeNull()
     expect(alsoAssessesLabel([{ name: 'Fluência verbal' }, 'Fonologia'])).toBe(
       'Também avalia: Fluência verbal, Fonologia'
@@ -116,7 +116,7 @@ describe('validateFunctions', () => {
 
 // ─── Banco real ──────────────────────────────────────────────────────────────
 
-let handle: BaremoDatabase
+let handle: TestDatabase
 let directory: string
 let assessmentId: string
 const fn: Record<string, string> = {}
@@ -136,55 +136,66 @@ function base(overrides: Partial<InstrumentInput>): InstrumentInput {
   }
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), 'baremo-functions-'))
-  handle = openDatabase(join(directory, 'test.db'))
-  runMigrations(handle)
-  seedIfEmpty(handle)
+  handle = await openTestDatabase()
+  await seedIfEmpty(handle)
 
   for (const name of ['Controle inibitório', 'Fluência verbal', 'Fonologia', 'Velocidade']) {
-    fn[name] = createCognitiveFunction(handle, {
-      parentId: null,
-      name: `Teste · ${name}`,
-      description: null,
-      order: 0
-    }).id
+    fn[name] = (
+      await createCognitiveFunction(handle, {
+        parentId: null,
+        name: `Teste · ${name}`,
+        description: null,
+        order: 0
+      })
+    ).id
   }
 
-  ids['fdt'] = createInstrument(
-    handle,
-    base({
-      name: 'FDT',
-      cognitiveFunctionId: fn['Controle inibitório']!,
-      secondaryFunctionIds: [fn['Fluência verbal']!, fn['Fonologia']!]
+  ids['fdt'] = (
+    await createInstrument(
+      handle,
+      base({
+        name: 'FDT',
+        cognitiveFunctionId: fn['Controle inibitório']!,
+        secondaryFunctionIds: [fn['Fluência verbal']!, fn['Fonologia']!]
+      })
+    )
+  ).id
+  ids['leitura'] = (
+    await createInstrument(handle, base({ name: 'Leitura', parentId: ids['fdt']! }))
+  ).id
+  ids['velocidade'] = (
+    await createInstrument(
+      handle,
+      base({ name: 'Velocidade', parentId: ids['fdt']!, cognitiveFunctionId: fn['Velocidade']! })
+    )
+  ).id
+
+  const patientId = (
+    await createPatient(handle, {
+      fullName: 'Paciente de Teste',
+      birthDate: '1990-01-01',
+      sex: 'unspecified',
+      education: null,
+      handedness: 'unspecified',
+      guardian: null,
+      contact: null,
+      notes: null
     })
   ).id
-  ids['leitura'] = createInstrument(handle, base({ name: 'Leitura', parentId: ids['fdt']! })).id
-  ids['velocidade'] = createInstrument(
-    handle,
-    base({ name: 'Velocidade', parentId: ids['fdt']!, cognitiveFunctionId: fn['Velocidade']! })
+  assessmentId = (
+    await createAssessment(handle, {
+      patientId,
+      date: '2026-01-15',
+      referralReason: null,
+      complaint: null,
+      notes: null
+    })
   ).id
 
-  const patientId = createPatient(handle, {
-    fullName: 'Paciente de Teste',
-    birthDate: '1990-01-01',
-    sex: 'unspecified',
-    education: null,
-    handedness: 'unspecified',
-    guardian: null,
-    contact: null,
-    notes: null
-  }).id
-  assessmentId = createAssessment(handle, {
-    patientId,
-    date: '2026-01-15',
-    referralReason: null,
-    complaint: null,
-    notes: null
-  }).id
-
   for (const key of ['leitura', 'velocidade']) {
-    saveResult(handle, null, {
+    await saveResult(handle, null, {
       assessmentId,
       instrumentId: ids[key]!,
       scoreType: 'percentile',
@@ -196,61 +207,65 @@ beforeAll(() => {
   }
 })
 
-afterAll(() => {
+afterAll(async () => {
   handle.close()
   rmSync(directory, { recursive: true, force: true })
 })
 
 describe('repositório de instrumentos', () => {
-  it('grava as secundárias na ordem escolhida', () => {
-    expect(getInstrument(handle, ids['fdt']!).secondaryFunctionIds).toEqual([
+  it('grava as secundárias na ordem escolhida', async () => {
+    expect((await getInstrument(handle, ids['fdt']!)).secondaryFunctionIds).toEqual([
       fn['Fluência verbal'],
       fn['Fonologia']
     ])
   })
 
-  it('atualizar sem o campo mantém as secundárias', () => {
-    const current = getInstrument(handle, ids['fdt']!)
-    updateInstrument(
+  it('atualizar sem o campo mantém as secundárias', async () => {
+    const current = await getInstrument(handle, ids['fdt']!)
+    await updateInstrument(
       handle,
       ids['fdt']!,
       base({ name: 'FDT', cognitiveFunctionId: current.cognitiveFunctionId })
     )
-    expect(getInstrument(handle, ids['fdt']!).secondaryFunctionIds).toHaveLength(2)
+    expect((await getInstrument(handle, ids['fdt']!)).secondaryFunctionIds).toHaveLength(2)
   })
 
-  it('recusa secundária repetindo a principal e secundária sem principal', () => {
-    expect(() =>
-      createInstrument(
+  it('recusa secundária repetindo a principal e secundária sem principal', async () => {
+    await expect(
+      (async () =>
+        await createInstrument(
+          handle,
+          base({
+            cognitiveFunctionId: fn['Fonologia']!,
+            secondaryFunctionIds: [fn['Fonologia']!]
+          })
+        ))()
+    ).rejects.toThrow(/não pode repetir/)
+    await expect(
+      (async () =>
+        await createInstrument(handle, base({ secondaryFunctionIds: [fn['Fonologia']!] })))()
+    ).rejects.toThrow(/função principal/)
+  })
+
+  it('tirar a principal sem informar as secundárias derruba as secundárias (F4)', async () => {
+    const id = (
+      await createInstrument(
         handle,
         base({
-          cognitiveFunctionId: fn['Fonologia']!,
+          name: 'Temporário',
+          cognitiveFunctionId: fn['Velocidade']!,
           secondaryFunctionIds: [fn['Fonologia']!]
         })
       )
-    ).toThrow(/não pode repetir/)
-    expect(() =>
-      createInstrument(handle, base({ secondaryFunctionIds: [fn['Fonologia']!] }))
-    ).toThrow(/função principal/)
-  })
-
-  it('tirar a principal sem informar as secundárias derruba as secundárias (F4)', () => {
-    const id = createInstrument(
-      handle,
-      base({
-        name: 'Temporário',
-        cognitiveFunctionId: fn['Velocidade']!,
-        secondaryFunctionIds: [fn['Fonologia']!]
-      })
     ).id
-    updateInstrument(handle, id, base({ name: 'Temporário' }))
-    expect(getInstrument(handle, id).secondaryFunctionIds).toEqual([])
+    await updateInstrument(handle, id, base({ name: 'Temporário' }))
+    expect((await getInstrument(handle, id)).secondaryFunctionIds).toEqual([])
   })
 })
 
 describe('resultados usam a principal efetiva', () => {
-  it('subteste sem função cai no grupo do pai, com as secundárias do pai', () => {
-    const rows = listResults(handle, assessmentId)
+  it('subteste sem função cai no grupo do pai, com as secundárias do pai', async () => {
+    const rows = await listResults(handle, assessmentId)
     const leitura = rows.find((row) => row.instrumentId === ids['leitura'])!
     expect(leitura.cognitiveFunctionId).toBe(fn['Controle inibitório'])
     expect(leitura.functionInherited).toBe(true)
@@ -265,8 +280,8 @@ describe('resultados usam a principal efetiva', () => {
     expect(velocidade.secondaryFunctions).toEqual([])
   })
 
-  it('a visão geral agrupa pela principal herdada, não pelas secundárias', () => {
-    const overview = buildResultsOverview(handle, assessmentId, [])
+  it('a visão geral agrupa pela principal herdada, não pelas secundárias', async () => {
+    const overview = await buildResultsOverview(handle, assessmentId, [])
     const inhibition = overview.functions.find((item) => item.id === fn['Controle inibitório'])
     expect(inhibition?.points.map((point) => point.instrumentId)).toEqual([ids['leitura']])
     expect(overview.functions.find((item) => item.id === null)).toBeUndefined()
@@ -278,8 +293,8 @@ describe('resultados usam a principal efetiva', () => {
     ])
   })
 
-  it('o PDF de resultados mostra a etiqueta abaixo do instrumento', () => {
-    const overview = buildResultsOverview(handle, assessmentId, [])
+  it('o PDF de resultados mostra a etiqueta abaixo do instrumento', async () => {
+    const overview = await buildResultsOverview(handle, assessmentId, [])
     const html = renderResultsReport(overview, {
       radar: null,
       functionRadars: {},
@@ -292,15 +307,17 @@ describe('resultados usam a principal efetiva', () => {
 })
 
 describe('exclusão de função cognitiva', () => {
-  it('o impacto conta os vínculos secundários, e a exclusão os remove', () => {
-    const impact = cognitiveFunctionImpact(handle, fn['Fonologia']!)
+  it('o impacto conta os vínculos secundários, e a exclusão os remove', async () => {
+    const impact = await cognitiveFunctionImpact(handle, fn['Fonologia']!)
     expect(impact.counts).toContainEqual({
       entity: 'Instrumentos que perderão a função secundária',
       count: 1
     })
 
-    deleteCognitiveFunction(handle, fn['Fonologia']!)
-    expect(getInstrument(handle, ids['fdt']!).secondaryFunctionIds).toEqual([fn['Fluência verbal']])
-    expect(handle.db.select().from(instrumentSecondaryFunctions).all()).toHaveLength(1)
+    await deleteCognitiveFunction(handle, fn['Fonologia']!)
+    expect((await getInstrument(handle, ids['fdt']!)).secondaryFunctionIds).toEqual([
+      fn['Fluência verbal']
+    ])
+    expect(await handle.db.select().from(instrumentSecondaryFunctions)).toHaveLength(1)
   })
 })

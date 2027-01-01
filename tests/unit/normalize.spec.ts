@@ -9,11 +9,11 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { averageNormalized, EXPECTED_BAND, normalizeScore } from '../../src/shared/domain/normalize'
-import { SCORE_TYPES, SCORE_TYPE_DOMAINS } from '../../src/shared/domain/score-types'
+import { averageNormalized, EXPECTED_BAND, normalizeScore } from '../../shared/domain/normalize'
+import { SCORE_TYPES, SCORE_TYPE_DOMAINS } from '../../shared/domain/score-types'
 
 describe('normalizeScore — escala direta', () => {
-  it('mapeia os extremos do domínio em 0 e 100', () => {
+  it('mapeia os extremos do domínio em 0 e 100', async () => {
     expect(normalizeScore(0, 'percentile', false)).toBe(0)
     expect(normalizeScore(100, 'percentile', false)).toBe(100)
     expect(normalizeScore(-5, 'zScore', false)).toBe(0)
@@ -22,7 +22,7 @@ describe('normalizeScore — escala direta', () => {
     expect(normalizeScore(19, 'scaledScore', false)).toBe(100)
   })
 
-  it('põe o centro de cada escala em 50', () => {
+  it('põe o centro de cada escala em 50', async () => {
     expect(normalizeScore(50, 'percentile', false)).toBe(50)
     expect(normalizeScore(0, 'zScore', false)).toBe(50)
     expect(normalizeScore(50, 'tScore', false)).toBe(50)
@@ -30,7 +30,7 @@ describe('normalizeScore — escala direta', () => {
     expect(normalizeScore(10, 'scaledScore', false)).toBe(50)
   })
 
-  it('produz 0–100 para qualquer tipo com domínio posicional', () => {
+  it('produz 0–100 para qualquer tipo com domínio posicional', async () => {
     for (const scoreType of SCORE_TYPES) {
       const domain = SCORE_TYPE_DOMAINS[scoreType]
       if (!domain.positional || domain.min === null || domain.max === null) continue
@@ -46,7 +46,7 @@ describe('normalizeScore — escala direta', () => {
 })
 
 describe('normalizeScore — escala invertida', () => {
-  it('espelha o eixo: 100 continua sendo o melhor desempenho', () => {
+  it('espelha o eixo: 100 continua sendo o melhor desempenho', async () => {
     // Num inventário de sintomas, T-score 80 é o pior achado possível. Sem a
     // inversão ele apareceria no topo do gráfico, ao lado dos melhores
     // desempenhos — e o perfil diria o contrário do que os dados dizem.
@@ -54,11 +54,11 @@ describe('normalizeScore — escala invertida', () => {
     expect(normalizeScore(20, 'tScore', true)).toBe(80)
   })
 
-  it('mantém o centro no lugar', () => {
+  it('mantém o centro no lugar', async () => {
     expect(normalizeScore(50, 'tScore', true)).toBe(50)
   })
 
-  it('é simétrica em relação à escala direta', () => {
+  it('é simétrica em relação à escala direta', async () => {
     for (const value of [0, 10, 33.3, 50, 87.5, 100]) {
       const direct = normalizeScore(value, 'percentile', false)!
       const inverted = normalizeScore(value, 'percentile', true)!
@@ -68,29 +68,29 @@ describe('normalizeScore — escala invertida', () => {
 })
 
 describe('normalizeScore — casos sem resposta', () => {
-  it('devolve null em escore bruto, que não tem domínio', () => {
+  it('devolve null em escore bruto, que não tem domínio', async () => {
     // Escore bruto não tem mínimo nem máximo declarados: não existe posição
     // relativa a calcular, e inventar uma seria pior do que omitir o ponto.
     expect(normalizeScore(42, 'raw', false)).toBeNull()
   })
 
-  it('devolve null em pontos, cujo teto não é o fim da escala', () => {
+  it('devolve null em pontos, cujo teto não é o fim da escala', async () => {
     // Um BDI 30 sobre 0–999 viraria 3% e apareceria como muito rebaixado no
     // perfil. A leitura de pontos vem das faixas, não da posição no domínio.
     expect(normalizeScore(30, 'points', false)).toBeNull()
     expect(normalizeScore(30, 'points', true)).toBeNull()
   })
 
-  it('devolve null sem valor', () => {
+  it('devolve null sem valor', async () => {
     expect(normalizeScore(null, 'percentile', false)).toBeNull()
   })
 
-  it('devolve null para valor não finito', () => {
+  it('devolve null para valor não finito', async () => {
     expect(normalizeScore(Number.NaN, 'percentile', false)).toBeNull()
     expect(normalizeScore(Number.POSITIVE_INFINITY, 'percentile', false)).toBeNull()
   })
 
-  it('trava valor fora do domínio nas bordas, em vez de estourar a escala', () => {
+  it('trava valor fora do domínio nas bordas, em vez de estourar a escala', async () => {
     expect(normalizeScore(-10, 'percentile', false)).toBe(0)
     expect(normalizeScore(180, 'percentile', false)).toBe(100)
     expect(normalizeScore(-10, 'percentile', true)).toBe(100)
@@ -98,7 +98,7 @@ describe('normalizeScore — casos sem resposta', () => {
 })
 
 describe('faixa esperada', () => {
-  it('é o intervalo interquartil, dentro da régua', () => {
+  it('é o intervalo interquartil, dentro da régua', async () => {
     expect(EXPECTED_BAND.min).toBe(25)
     expect(EXPECTED_BAND.max).toBe(75)
     expect(EXPECTED_BAND.min).toBeLessThan(EXPECTED_BAND.max)
@@ -106,11 +106,11 @@ describe('faixa esperada', () => {
 })
 
 describe('averageNormalized', () => {
-  it('ignora os pontos sem valor em vez de contá-los como zero', () => {
+  it('ignora os pontos sem valor em vez de contá-los como zero', async () => {
     expect(averageNormalized([80, null, 40])).toBe(60)
   })
 
-  it('devolve null quando não há nenhum ponto conhecido', () => {
+  it('devolve null quando não há nenhum ponto conhecido', async () => {
     expect(averageNormalized([null, null])).toBeNull()
     expect(averageNormalized([])).toBeNull()
   })

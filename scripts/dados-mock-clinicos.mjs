@@ -295,6 +295,8 @@ if (resultado.jaCarregado) {
     `Instrumentos: ${resultado.instrumentos} raiz, ${resultado.subtestes} subtestes, ` +
       `${resultado.faixas} faixas (todas com nível).`
   )
-  console.log(`Paciente "${PACIENTE.fullName}" com 1 avaliação e ${resultado.resultados} resultados.`)
+  console.log(
+    `Paciente "${PACIENTE.fullName}" com 1 avaliação e ${resultado.resultados} resultados.`
+  )
   console.log(`Avaliação: ${resultado.avaliacaoId}`)
 }

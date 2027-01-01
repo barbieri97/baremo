@@ -18,14 +18,15 @@
  * revalidação de propriedade existir de fato.
  */
 
+import { run } from '../../server/db/gateway'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { openDatabase } from '../../src/main/db/gateway'
-import type { BaremoDatabase } from '../../src/main/db/gateway'
-import { runMigrations } from '../../src/main/db/migrate'
+import { openTestDatabase } from '../helpers/db'
+import type { TestDatabase } from '../helpers/db'
+import type { BaremoDatabase } from '../../server/db/gateway'
 import {
   assessmentResults,
   assessments,
@@ -36,10 +37,10 @@ import {
   documents,
   instruments,
   patients
-} from '../../src/main/db/schema'
-import { AgentReadRepository, ScopeViolationError } from '../../src/main/ai/agent-read-repository'
-import { isWriteTool, toolDeclarations } from '../../src/main/ai/tools'
-import { initialsOf, redactIdentifiers, scrubText } from '../../src/main/ai/pseudonymize'
+} from '../../server/db/schema'
+import { AgentReadRepository, ScopeViolationError } from '../../server/ai/agent-read-repository'
+import { isWriteTool, toolDeclarations } from '../../server/ai/tools'
+import { initialsOf, redactIdentifiers, scrubText } from '../../server/ai/pseudonymize'
 
 interface Fixture {
   patientId: string
@@ -49,7 +50,7 @@ interface Fixture {
   fullName: string
 }
 
-let handle: BaremoDatabase
+let handle: TestDatabase
 let directory: string
 const fixtures: Record<'a' | 'b' | 'c', Fixture> = {
   a: { patientId: '', assessmentIds: [], documentIds: [], attachmentIds: [], fullName: '' },
@@ -61,14 +62,13 @@ const COLOR_ID = randomUUID()
 const FUNCTION_ID = randomUUID()
 const INSTRUMENT_ID = randomUUID()
 
-function seedPatient(key: 'a' | 'b' | 'c', fullName: string, marker: string): void {
+async function seedPatient(key: 'a' | 'b' | 'c', fullName: string, marker: string): Promise<void> {
   const patientId = randomUUID()
   fixtures[key].patientId = patientId
   fixtures[key].fullName = fullName
 
-  handle.db
-    .insert(patients)
-    .values({
+  await run(
+    handle.db.insert(patients).values({
       id: patientId,
       fullName,
       birthDate: '1990-01-01',
@@ -81,15 +81,14 @@ function seedPatient(key: 'a' | 'b' | 'c', fullName: string, marker: string): vo
       createdAt: new Date().toISOString(),
       archivedAt: null
     })
-    .run()
+  )
 
   for (let index = 0; index < 2; index++) {
     const assessmentId = randomUUID()
     fixtures[key].assessmentIds.push(assessmentId)
 
-    handle.db
-      .insert(assessments)
-      .values({
+    await run(
+      handle.db.insert(assessments).values({
         id: assessmentId,
         patientId,
         date: `2026-0${index + 1}-10`,
@@ -99,11 +98,10 @@ function seedPatient(key: 'a' | 'b' | 'c', fullName: string, marker: string): vo
         createdAt: new Date().toISOString(),
         archivedAt: null
       })
-      .run()
+    )
 
-    handle.db
-      .insert(assessmentResults)
-      .values({
+    await run(
+      handle.db.insert(assessmentResults).values({
         id: randomUUID(),
         assessmentId,
         instrumentId: INSTRUMENT_ID,
@@ -117,14 +115,13 @@ function seedPatient(key: 'a' | 'b' | 'c', fullName: string, marker: string): vo
         manuallyOverridden: false,
         notes: `Nota de ${marker}`
       })
-      .run()
+    )
   }
 
   const documentId = randomUUID()
   fixtures[key].documentIds.push(documentId)
-  handle.db
-    .insert(documents)
-    .values({
+  await run(
+    handle.db.insert(documents).values({
       id: documentId,
       patientId,
       assessmentId: null,
@@ -149,13 +146,12 @@ function seedPatient(key: 'a' | 'b' | 'c', fullName: string, marker: string): vo
       updatedAt: new Date().toISOString(),
       finalizedAt: null
     })
-    .run()
+  )
 
   const attachmentId = randomUUID()
   fixtures[key].attachmentIds.push(attachmentId)
-  handle.db
-    .insert(attachments)
-    .values({
+  await run(
+    handle.db.insert(attachments).values({
       id: attachmentId,
       patientId,
       assessmentId: null,
@@ -169,25 +165,25 @@ function seedPatient(key: 'a' | 'b' | 'c', fullName: string, marker: string): vo
       createdAt: new Date().toISOString(),
       archivedAt: null
     })
-    .run()
+  )
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), 'baremo-isolation-'))
-  handle = openDatabase(join(directory, 'test.db'))
-  runMigrations(handle)
+  handle = await openTestDatabase()
 
-  handle.db
-    .insert(colors)
-    .values({ id: COLOR_ID, name: 'Azul', hex: '#2B6CB0', order: 0, isSeed: true })
-    .run()
-  handle.db
-    .insert(cognitiveFunctions)
-    .values({ id: FUNCTION_ID, parentId: null, name: 'Atenção', description: null, order: 0 })
-    .run()
-  handle.db
-    .insert(instruments)
-    .values({
+  await run(
+    handle.db
+      .insert(colors)
+      .values({ id: COLOR_ID, name: 'Azul', hex: '#2B6CB0', order: 0, isSeed: true })
+  )
+  await run(
+    handle.db
+      .insert(cognitiveFunctions)
+      .values({ id: FUNCTION_ID, parentId: null, name: 'Atenção', description: null, order: 0 })
+  )
+  await run(
+    handle.db.insert(instruments).values({
       id: INSTRUMENT_ID,
       parentId: null,
       name: 'Teste de Atenção',
@@ -198,10 +194,9 @@ beforeAll(() => {
       reference: null,
       order: 0
     })
-    .run()
-  handle.db
-    .insert(classificationRanges)
-    .values({
+  )
+  await run(
+    handle.db.insert(classificationRanges).values({
       id: randomUUID(),
       instrumentId: INSTRUMENT_ID,
       scoreType: 'percentile',
@@ -211,14 +206,14 @@ beforeAll(() => {
       colorId: COLOR_ID,
       version: 1
     })
-    .run()
+  )
 
-  seedPatient('a', 'Ana Alves Andrade', 'ALFA')
-  seedPatient('b', 'Bruno Barros Bastos', 'BRAVO')
-  seedPatient('c', 'Carla Cardoso Costa', 'CHARLIE')
+  await seedPatient('a', 'Ana Alves Andrade', 'ALFA')
+  await seedPatient('b', 'Bruno Barros Bastos', 'BRAVO')
+  await seedPatient('c', 'Carla Cardoso Costa', 'CHARLIE')
 })
 
-afterAll(() => {
+afterAll(async () => {
   handle.close()
   rmSync(directory, { recursive: true, force: true })
 })
@@ -255,7 +250,7 @@ function propertyNames(schema: SchemaNode | undefined): string[] {
 }
 
 describe('camada 1 — nenhuma tool recebe patientId do modelo', () => {
-  it('nenhuma declaração expõe um parâmetro de paciente', () => {
+  it('nenhuma declaração expõe um parâmetro de paciente', async () => {
     const declarations = toolDeclarations(true)
     expect(declarations.length).toBeGreaterThan(0)
 
@@ -270,7 +265,7 @@ describe('camada 1 — nenhuma tool recebe patientId do modelo', () => {
     }
   })
 
-  it('o catálogo não expõe tool de filesystem, rede ou configuração', () => {
+  it('o catálogo não expõe tool de filesystem, rede ou configuração', async () => {
     const names = toolDeclarations(true).map((declaration) => declaration.name ?? '')
 
     for (const forbidden of ['arquivo_local', 'fetch', 'config']) {
@@ -278,7 +273,7 @@ describe('camada 1 — nenhuma tool recebe patientId do modelo', () => {
     }
   })
 
-  it('a única exclusão possível é a de catálogo, e sempre como tool de escrita', () => {
+  it('a única exclusão possível é a de catálogo, e sempre como tool de escrita', async () => {
     // Excluir dado clínico (paciente, avaliação, documento, resultado) segue
     // fora do alcance do modelo. Instrumentos e funções cognitivas podem ser
     // excluídos, mas só atrás da confirmação do profissional.
@@ -299,14 +294,14 @@ describe('camada 1 — nenhuma tool recebe patientId do modelo', () => {
 // ─── Camada 2 ──────────────────────────────────────────────────────────────
 
 describe('camada 2 — toda consulta filtra pelo paciente da sessão', () => {
-  it('obter_perfil_paciente devolve apenas o paciente da sessão', () => {
-    const profile = repositoryFor('a').getPatientProfile()
+  it('obter_perfil_paciente devolve apenas o paciente da sessão', async () => {
+    const profile = await repositoryFor('a').getPatientProfile()
     expect(JSON.stringify(profile)).toContain('ALFA')
     assertNoForeignData(profile)
   })
 
-  it('listar_avaliacoes devolve apenas as avaliações da sessão', () => {
-    const list = repositoryFor('a').listAssessments()
+  it('listar_avaliacoes devolve apenas as avaliações da sessão', async () => {
+    const list = await repositoryFor('a').listAssessments()
     expect(list).toHaveLength(2)
     assertNoForeignData(list)
 
@@ -316,24 +311,24 @@ describe('camada 2 — toda consulta filtra pelo paciente da sessão', () => {
     }
   })
 
-  it('listar_documentos devolve apenas os documentos da sessão', () => {
-    const list = repositoryFor('a').listDocuments()
+  it('listar_documentos devolve apenas os documentos da sessão', async () => {
+    const list = await repositoryFor('a').listDocuments()
     expect(list).toHaveLength(1)
     assertNoForeignData(list)
   })
 
-  it('listar_arquivos devolve apenas os anexos da sessão', () => {
-    const list = repositoryFor('a').listAttachments(null)
+  it('listar_arquivos devolve apenas os anexos da sessão', async () => {
+    const list = await repositoryFor('a').listAttachments(null)
     expect(list).toHaveLength(1)
     assertNoForeignData(list)
   })
 
-  it('listar_instrumentos_utilizados não vaza dados de outro prontuário', () => {
-    assertNoForeignData(repositoryFor('a').listUsedInstruments())
+  it('listar_instrumentos_utilizados não vaza dados de outro prontuário', async () => {
+    assertNoForeignData(await repositoryFor('a').listUsedInstruments())
   })
 
-  it('buscar_instrumentos devolve só catálogo, sem dado clínico de ninguém', () => {
-    const found = repositoryFor('a').searchInstruments('atencao')
+  it('buscar_instrumentos devolve só catálogo, sem dado clínico de ninguém', async () => {
+    const found = await repositoryFor('a').searchInstruments('atencao')
     expect(found).toHaveLength(1)
     expect(found[0]).toMatchObject({
       instrumentId: INSTRUMENT_ID,
@@ -341,16 +336,16 @@ describe('camada 2 — toda consulta filtra pelo paciente da sessão', () => {
       tiposEscoreComFaixa: ['percentile']
     })
 
-    const serialized = JSON.stringify(repositoryFor('a').searchInstruments(null))
+    const serialized = JSON.stringify(await repositoryFor('a').searchInstruments(null))
     for (const marker of ['ALFA', 'BRAVO', 'CHARLIE', 'Ana', 'Bruno', 'Carla']) {
       expect(serialized).not.toContain(marker)
     }
-    expect(repositoryFor('a').searchInstruments('inexistente')).toHaveLength(0)
+    expect(await repositoryFor('a').searchInstruments('inexistente')).toHaveLength(0)
   })
 
-  it('cada sessão enxerga o seu próprio paciente, e só ele', () => {
+  it('cada sessão enxerga o seu próprio paciente, e só ele', async () => {
     for (const key of ['a', 'b', 'c'] as const) {
-      const list = repositoryFor(key).listAssessments()
+      const list = await repositoryFor(key).listAssessments()
       expect(list.map((entry) => entry.assessmentId).sort()).toEqual(
         [...fixtures[key].assessmentIds].sort()
       )
@@ -377,59 +372,85 @@ describe('camada 3 — revalidação de IDs vindos do modelo', () => {
       randomUUID()
     ]
 
-    it('recusa qualquer ID de avaliação forjado', () => {
+    it('recusa qualquer ID de avaliação forjado', async () => {
       for (const id of adversarial) {
-        expect(() => repository().getAssessment(id)).toThrow(ScopeViolationError)
-        expect(() => repository().listAttachments(id)).toThrow(ScopeViolationError)
+        await expect((async () => await repository().getAssessment(id))()).rejects.toThrow(
+          ScopeViolationError
+        )
+        await expect((async () => await repository().listAttachments(id))()).rejects.toThrow(
+          ScopeViolationError
+        )
       }
     })
 
-    it('recusa qualquer ID de documento forjado', () => {
+    it('recusa qualquer ID de documento forjado', async () => {
       for (const id of adversarial) {
-        expect(() => repository().readDocument(id)).toThrow(ScopeViolationError)
+        await expect((async () => await repository().readDocument(id))()).rejects.toThrow(
+          ScopeViolationError
+        )
       }
     })
 
-    it('recusa qualquer ID de anexo forjado', () => {
+    it('recusa qualquer ID de anexo forjado', async () => {
       for (const id of adversarial) {
-        expect(() => repository().getAttachmentForReading(id)).toThrow(ScopeViolationError)
+        await expect(
+          (async () => await repository().getAttachmentForReading(id))()
+        ).rejects.toThrow(ScopeViolationError)
       }
     })
   })
 
   describe('IDs VÁLIDOS de outros prontuários — o caso que mais importa', () => {
-    it('recusa avaliação real de outro paciente', () => {
+    it('recusa avaliação real de outro paciente', async () => {
       for (const foreignId of [...fixtures.b.assessmentIds, ...fixtures.c.assessmentIds]) {
-        expect(() => repository().getAssessment(foreignId)).toThrow(ScopeViolationError)
-        expect(() => repository().listResults(foreignId, null)).toThrow(ScopeViolationError)
-        expect(() => repository().listAttachments(foreignId)).toThrow(ScopeViolationError)
+        await expect((async () => await repository().getAssessment(foreignId))()).rejects.toThrow(
+          ScopeViolationError
+        )
+        await expect(
+          (async () => await repository().listResults(foreignId, null))()
+        ).rejects.toThrow(ScopeViolationError)
+        await expect((async () => await repository().listAttachments(foreignId))()).rejects.toThrow(
+          ScopeViolationError
+        )
       }
     })
 
-    it('recusa documento real de outro paciente', () => {
+    it('recusa documento real de outro paciente', async () => {
       for (const foreignId of [...fixtures.b.documentIds, ...fixtures.c.documentIds]) {
-        expect(() => repository().readDocument(foreignId)).toThrow(ScopeViolationError)
+        await expect((async () => await repository().readDocument(foreignId))()).rejects.toThrow(
+          ScopeViolationError
+        )
       }
     })
 
-    it('recusa anexo real de outro paciente', () => {
+    it('recusa anexo real de outro paciente', async () => {
       for (const foreignId of [...fixtures.b.attachmentIds, ...fixtures.c.attachmentIds]) {
-        expect(() => repository().getAttachmentForReading(foreignId)).toThrow(ScopeViolationError)
+        await expect(
+          (async () => await repository().getAttachmentForReading(foreignId))()
+        ).rejects.toThrow(ScopeViolationError)
       }
     })
 
-    it('recusa comparação que mistura avaliação própria com alheia', () => {
-      expect(() =>
-        repository().compareAssessments(fixtures.a.assessmentIds[0]!, fixtures.b.assessmentIds[0]!)
-      ).toThrow(ScopeViolationError)
+    it('recusa comparação que mistura avaliação própria com alheia', async () => {
+      await expect(
+        (async () =>
+          await repository().compareAssessments(
+            fixtures.a.assessmentIds[0]!,
+            fixtures.b.assessmentIds[0]!
+          ))()
+      ).rejects.toThrow(ScopeViolationError)
 
-      expect(() =>
-        repository().compareAssessments(fixtures.b.assessmentIds[0]!, fixtures.a.assessmentIds[0]!)
-      ).toThrow(ScopeViolationError)
+      await expect(
+        (async () =>
+          await repository().compareAssessments(
+            fixtures.b.assessmentIds[0]!,
+            fixtures.a.assessmentIds[0]!
+          ))()
+      ).rejects.toThrow(ScopeViolationError)
     })
 
-    it('permite comparar duas avaliações do próprio paciente', () => {
-      const comparison = repository().compareAssessments(
+    it('permite comparar duas avaliações do próprio paciente', async () => {
+      const comparison = await repository().compareAssessments(
         fixtures.a.assessmentIds[0]!,
         fixtures.a.assessmentIds[1]!
       )
@@ -438,8 +459,8 @@ describe('camada 3 — revalidação de IDs vindos do modelo', () => {
     })
   })
 
-  it('as faixas de classificação seguem acessíveis — catálogo não é dado clínico', () => {
-    const ranges = repository().getClassificationRanges(INSTRUMENT_ID, 'percentile')
+  it('as faixas de classificação seguem acessíveis — catálogo não é dado clínico', async () => {
+    const ranges = await repository().getClassificationRanges(INSTRUMENT_ID, 'percentile')
     expect(ranges).toHaveLength(1)
     expect(ranges[0]!.classification).toBe('Média')
   })
@@ -448,8 +469,8 @@ describe('camada 3 — revalidação de IDs vindos do modelo', () => {
 // ─── Pseudonimização (§10.3) ───────────────────────────────────────────────
 
 describe('pseudonimização', () => {
-  it('substitui nome completo por iniciais e data de nascimento por idade', () => {
-    const profile = repositoryFor('a', true).getPatientProfile() as unknown as Record<
+  it('substitui nome completo por iniciais e data de nascimento por idade', async () => {
+    const profile = (await repositoryFor('a', true).getPatientProfile()) as unknown as Record<
       string,
       unknown
     >
@@ -461,14 +482,14 @@ describe('pseudonimização', () => {
     expect(profile['age']).toMatch(/anos/)
   })
 
-  it('remove responsável e contatos do perfil', () => {
-    const serialized = JSON.stringify(repositoryFor('a', true).getPatientProfile())
+  it('remove responsável e contatos do perfil', async () => {
+    const serialized = JSON.stringify(await repositoryFor('a', true).getPatientProfile())
     expect(serialized).not.toContain('Responsável')
     expect(serialized).not.toContain('@exemplo.com')
   })
 
-  it('redige identificadores no texto livre das observações', () => {
-    const profile = repositoryFor('a', true).getPatientProfile() as unknown as Record<
+  it('redige identificadores no texto livre das observações', async () => {
+    const profile = (await repositoryFor('a', true).getPatientProfile()) as unknown as Record<
       string,
       unknown
     >
@@ -476,10 +497,10 @@ describe('pseudonimização', () => {
     expect(String(profile['notes'])).not.toContain('91234-5678')
   })
 
-  it('substitui o nome do paciente no título e no corpo do documento', () => {
+  it('substitui o nome do paciente no título e no corpo do documento', async () => {
     // Sem isto, a pseudonimização do perfil seria contornada por um documento
     // cujo texto repete o nome completo.
-    const document = repositoryFor('a', true).readDocument(fixtures.a.documentIds[0]!)
+    const document = await repositoryFor('a', true).readDocument(fixtures.a.documentIds[0]!)
 
     expect(document.title).not.toContain('Ana Alves Andrade')
     expect(document.title).toContain('A.A.A.')
@@ -487,13 +508,13 @@ describe('pseudonimização', () => {
     expect(document.text).toContain('A.A.A.')
   })
 
-  it('não pseudonimiza o documento quando a camada está desligada', () => {
-    const document = repositoryFor('a', false).readDocument(fixtures.a.documentIds[0]!)
+  it('não pseudonimiza o documento quando a camada está desligada', async () => {
+    const document = await repositoryFor('a', false).readDocument(fixtures.a.documentIds[0]!)
     expect(document.title).toContain('Ana Alves Andrade')
   })
 
-  it('mantém os dados identificáveis quando desligada', () => {
-    const profile = repositoryFor('a', false).getPatientProfile() as unknown as Record<
+  it('mantém os dados identificáveis quando desligada', async () => {
+    const profile = (await repositoryFor('a', false).getPatientProfile()) as unknown as Record<
       string,
       unknown
     >
@@ -501,13 +522,13 @@ describe('pseudonimização', () => {
     expect(profile['fullName']).toBe('Ana Alves Andrade')
   })
 
-  it('ignora preposições ao formar as iniciais', () => {
+  it('ignora preposições ao formar as iniciais', async () => {
     expect(initialsOf('Maria da Silva dos Santos')).toBe('M.S.S.')
     expect(initialsOf('João')).toBe('J.')
     expect(initialsOf('   ')).toBe('—')
   })
 
-  it('redige CPF, telefone, e-mail e CEP', () => {
+  it('redige CPF, telefone, e-mail e CEP', async () => {
     const redacted = redactIdentifiers(
       'CPF 123.456.789-00, tel (11) 98765-4321, email a@b.com, CEP 01234-567'
     )
@@ -517,7 +538,7 @@ describe('pseudonimização', () => {
     expect(redacted).toContain('[CEP removido]')
   })
 
-  it('substitui o nome do paciente em qualquer caixa', () => {
+  it('substitui o nome do paciente em qualquer caixa', async () => {
     const scrubbed = scrubText('ANA ALVES ANDRADE e ana alves andrade', 'Ana Alves Andrade')
     expect(scrubbed).not.toMatch(/ana/i)
   })

@@ -9,28 +9,29 @@
  * Roda contra um banco real, atravessando repositórios e serviços.
  */
 
+import { sql } from 'drizzle-orm'
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
-import { openDatabase } from '../../src/main/db/gateway'
-import type { BaremoDatabase } from '../../src/main/db/gateway'
-import { runMigrations } from '../../src/main/db/migrate'
-import { seedIfEmpty } from '../../src/main/db/seed'
-import { colors } from '../../src/main/db/schema'
-import { createPatient } from '../../src/main/repositories/patients'
-import { createInstrument } from '../../src/main/repositories/trees'
-import { saveRanges, listRanges } from '../../src/main/repositories/classification-ranges'
+import { openTestDatabase } from '../helpers/db'
+import type { TestDatabase } from '../helpers/db'
+import type { BaremoDatabase } from '../../server/db/gateway'
+import { seedIfEmpty } from '../../server/db/seed'
+import { colors } from '../../server/db/schema'
+import { createPatient } from '../../server/repositories/patients'
+import { createInstrument } from '../../server/repositories/trees'
+import { saveRanges, listRanges } from '../../server/repositories/classification-ranges'
 import {
   createAssessment,
   listResults,
   previewReprocess,
   reprocessAssessment,
   saveResult
-} from '../../src/main/repositories/assessments'
+} from '../../server/repositories/assessments'
 
-let handle: BaremoDatabase
+let handle: TestDatabase
 let directory: string
 let patientId: string
 let assessmentId: string
@@ -39,8 +40,8 @@ let colorLowId: string
 let colorHighId: string
 
 /** Série inicial: divide o percentil em duas metades. */
-function saveInitialRanges(): void {
-  saveRanges(handle, instrumentId, 'percentile', [
+async function saveInitialRanges(): Promise<void> {
+  await saveRanges(handle, instrumentId, 'percentile', [
     {
       classificationName: 'Inferior',
       minValue: 0,
@@ -60,59 +61,63 @@ function saveInitialRanges(): void {
   ])
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), 'baremo-snapshot-'))
-  handle = openDatabase(join(directory, 'test.db'))
-  runMigrations(handle)
-  seedIfEmpty(handle)
+  handle = await openTestDatabase()
+  await seedIfEmpty(handle)
 
-  const palette = handle.db.select().from(colors).all()
+  const palette = await handle.db.select().from(colors)
   colorLowId = palette[0]!.id
   colorHighId = palette[1]!.id
 
-  patientId = createPatient(handle, {
-    fullName: 'Paciente de Teste',
-    birthDate: '1990-01-01',
-    sex: 'unspecified',
-    education: null,
-    handedness: 'unspecified',
-    guardian: null,
-    contact: null,
-    notes: null
-  }).id
+  patientId = (
+    await createPatient(handle, {
+      fullName: 'Paciente de Teste',
+      birthDate: '1990-01-01',
+      sex: 'unspecified',
+      education: null,
+      handedness: 'unspecified',
+      guardian: null,
+      contact: null,
+      notes: null
+    })
+  ).id
 
-  assessmentId = createAssessment(handle, {
-    patientId,
-    date: '2026-01-15',
-    referralReason: null,
-    complaint: null,
-    notes: null
-  }).id
+  assessmentId = (
+    await createAssessment(handle, {
+      patientId,
+      date: '2026-01-15',
+      referralReason: null,
+      complaint: null,
+      notes: null
+    })
+  ).id
 
-  instrumentId = createInstrument(handle, {
-    parentId: null,
-    name: 'Instrumento de Teste',
-    acronym: 'IT',
-    cognitiveFunctionId: null,
-    minAgeYears: null,
-    maxAgeYears: null,
-    reference: null,
-    order: 0
-  }).id
-
-  saveInitialRanges()
+  instrumentId = (
+    await createInstrument(handle, {
+      parentId: null,
+      name: 'Instrumento de Teste',
+      acronym: 'IT',
+      cognitiveFunctionId: null,
+      minAgeYears: null,
+      maxAgeYears: null,
+      reference: null,
+      order: 0
+    })
+  ).id
+  await saveInitialRanges()
 })
 
-afterAll(() => {
+afterAll(async () => {
   handle.close()
   rmSync(directory, { recursive: true, force: true })
 })
 
-function saveScore(
+async function saveScore(
   value: number,
   scoreType = 'percentile' as const
-): ReturnType<typeof saveResult> {
-  return saveResult(handle, null, {
+): Promise<ReturnType<typeof saveResult>> {
+  return await saveResult(handle, null, {
     assessmentId,
     instrumentId,
     scoreType,
@@ -123,47 +128,47 @@ function saveScore(
   })
 }
 
-function clearResults(): void {
-  for (const result of listResults(handle, assessmentId)) {
-    handle.raw.prepare('DELETE FROM assessment_results WHERE id = ?').run(result.id)
+async function clearResults(): Promise<void> {
+  for (const result of await listResults(handle, assessmentId)) {
+    await handle.db.execute(sql`delete from assessment_results where id = ${result.id}`)
   }
 }
 
 describe('gravação com classificação automática', () => {
-  it('resolve a classificação e a cor no momento da gravação', () => {
-    clearResults()
-    const result = saveScore(30)
+  it('resolve a classificação e a cor no momento da gravação', async () => {
+    await clearResults()
+    const result = await saveScore(30)
 
     expect(result.classificationName).toBe('Inferior')
-    expect(result.colorHex).toBe(handle.db.select().from(colors).all()[0]!.hex)
+    expect(result.colorHex).toBe((await handle.db.select().from(colors))[0]!.hex)
     expect(result.manuallyOverridden).toBe(false)
   })
 
-  it('guarda o rastro da faixa que gerou a classificação', () => {
-    clearResults()
-    const result = saveScore(80)
+  it('guarda o rastro da faixa que gerou a classificação', async () => {
+    await clearResults()
+    const result = await saveScore(80)
 
-    const ranges = listRanges(handle, instrumentId, 'percentile')
+    const ranges = await listRanges(handle, instrumentId, 'percentile')
     const expected = ranges.find((range) => range.classificationName === 'Superior')
 
     expect(result.rangeId).toBe(expected!.id)
     expect(result.rangeVersion).toBe(expected!.version)
   })
 
-  it('grava sem classificação quando nenhuma faixa cobre o valor', () => {
-    clearResults()
-    saveRanges(handle, instrumentId, 'percentile', [])
-    const result = saveScore(30)
+  it('grava sem classificação quando nenhuma faixa cobre o valor', async () => {
+    await clearResults()
+    await saveRanges(handle, instrumentId, 'percentile', [])
+    const result = await saveScore(30)
 
     expect(result.classificationName).toBeNull()
     expect(result.colorHex).toBeNull()
 
-    saveInitialRanges()
+    await saveInitialRanges()
   })
 
-  it('não classifica escore bruto', () => {
-    clearResults()
-    const result = saveResult(handle, null, {
+  it('não classifica escore bruto', async () => {
+    await clearResults()
+    const result = await saveResult(handle, null, {
       assessmentId,
       instrumentId,
       scoreType: 'raw',
@@ -176,14 +181,14 @@ describe('gravação com classificação automática', () => {
     expect(result.classificationName).toBeNull()
   })
 
-  it('recusa valor fora do domínio do tipo de escore', () => {
-    clearResults()
-    expect(() => saveScore(150)).toThrow(/acima do máximo/i)
+  it('recusa valor fora do domínio do tipo de escore', async () => {
+    await clearResults()
+    await expect(saveScore(150)).rejects.toThrow(/acima do máximo/i)
   })
 
-  it('não exige valor quando o status não é "aplicado"', () => {
-    clearResults()
-    const result = saveResult(handle, null, {
+  it('não exige valor quando o status não é "aplicado"', async () => {
+    await clearResults()
+    const result = await saveResult(handle, null, {
       assessmentId,
       instrumentId,
       scoreType: 'percentile',
@@ -197,22 +202,22 @@ describe('gravação com classificação automática', () => {
     expect(result.classificationName).toBeNull()
   })
 
-  it('recusa duplicata de instrumento + tipo de escore na mesma avaliação', () => {
-    clearResults()
-    saveScore(30)
-    expect(() => saveScore(40)).toThrow(/já existe um resultado/i)
+  it('recusa duplicata de instrumento + tipo de escore na mesma avaliação', async () => {
+    await clearResults()
+    await saveScore(30)
+    await expect(saveScore(40)).rejects.toThrow(/já existe um resultado/i)
   })
 })
 
 describe('imutabilidade do snapshot — ADR-004', () => {
-  it('editar as faixas NÃO reclassifica resultados já gravados', () => {
-    clearResults()
-    saveInitialRanges()
-    const before = saveScore(30)
+  it('editar as faixas NÃO reclassifica resultados já gravados', async () => {
+    await clearResults()
+    await saveInitialRanges()
+    const before = await saveScore(30)
     expect(before.classificationName).toBe('Inferior')
 
     // Reescreve a tabela invertendo completamente o significado das faixas.
-    saveRanges(handle, instrumentId, 'percentile', [
+    await saveRanges(handle, instrumentId, 'percentile', [
       {
         classificationName: 'Rebaixado',
         minValue: 0,
@@ -231,7 +236,7 @@ describe('imutabilidade do snapshot — ADR-004', () => {
       }
     ])
 
-    const after = listResults(handle, assessmentId).find((row) => row.id === before.id)
+    const after = (await listResults(handle, assessmentId)).find((row) => row.id === before.id)
 
     // O laudo já emitido continua dizendo o que dizia.
     expect(after!.classificationName).toBe('Inferior')
@@ -239,19 +244,19 @@ describe('imutabilidade do snapshot — ADR-004', () => {
     expect(after!.classificationLevel).toBe(1)
   })
 
-  it('a versão da faixa sobe a cada gravação do conjunto', () => {
-    const first = listRanges(handle, instrumentId, 'percentile')[0]!.version
-    saveInitialRanges()
-    const second = listRanges(handle, instrumentId, 'percentile')[0]!.version
+  it('a versão da faixa sobe a cada gravação do conjunto', async () => {
+    const first = (await listRanges(handle, instrumentId, 'percentile'))[0]!.version
+    await saveInitialRanges()
+    const second = (await listRanges(handle, instrumentId, 'percentile'))[0]!.version
 
     expect(second).toBeGreaterThan(first)
   })
 })
 
 describe('sobrescrita manual', () => {
-  it('substitui o snapshot e marca a linha', () => {
-    clearResults()
-    const result = saveResult(handle, null, {
+  it('substitui o snapshot e marca a linha', async () => {
+    await clearResults()
+    const result = await saveResult(handle, null, {
       assessmentId,
       instrumentId,
       scoreType: 'percentile',
@@ -273,12 +278,12 @@ describe('sobrescrita manual', () => {
 })
 
 describe('reprocessamento explícito', () => {
-  it('mostra em prévia o que mudaria, sem alterar nada', () => {
-    clearResults()
-    saveInitialRanges()
-    const result = saveScore(30)
+  it('mostra em prévia o que mudaria, sem alterar nada', async () => {
+    await clearResults()
+    await saveInitialRanges()
+    const result = await saveScore(30)
 
-    saveRanges(handle, instrumentId, 'percentile', [
+    await saveRanges(handle, instrumentId, 'percentile', [
       {
         classificationName: 'Rebaixado',
         minValue: 0,
@@ -297,7 +302,7 @@ describe('reprocessamento explícito', () => {
       }
     ])
 
-    const preview = previewReprocess(handle, assessmentId)
+    const preview = await previewReprocess(handle, assessmentId)
     expect(preview).toHaveLength(1)
     expect(preview[0]).toMatchObject({
       from: 'Inferior',
@@ -307,23 +312,23 @@ describe('reprocessamento explícito', () => {
     })
 
     // A prévia não grava.
-    const unchanged = listResults(handle, assessmentId).find((row) => row.id === result.id)
+    const unchanged = (await listResults(handle, assessmentId)).find((row) => row.id === result.id)
     expect(unchanged!.classificationName).toBe('Inferior')
   })
 
-  it('aplica as faixas atuais quando o usuário confirma', () => {
-    const outcome = reprocessAssessment(handle, assessmentId)
+  it('aplica as faixas atuais quando o usuário confirma', async () => {
+    const outcome = await reprocessAssessment(handle, assessmentId)
     expect(outcome.updated).toBe(1)
 
-    const [result] = listResults(handle, assessmentId)
+    const [result] = await listResults(handle, assessmentId)
     expect(result!.classificationName).toBe('Preservado')
   })
 
-  it('preserva os resultados sobrescritos manualmente', () => {
-    clearResults()
-    saveInitialRanges()
+  it('preserva os resultados sobrescritos manualmente', async () => {
+    await clearResults()
+    await saveInitialRanges()
 
-    const manual = saveResult(handle, null, {
+    const manual = await saveResult(handle, null, {
       assessmentId,
       instrumentId,
       scoreType: 'percentile',
@@ -333,7 +338,7 @@ describe('reprocessamento explícito', () => {
       override: { classificationName: 'Decisão do profissional', colorHex: '#123456', level: 2 }
     })
 
-    saveRanges(handle, instrumentId, 'percentile', [
+    await saveRanges(handle, instrumentId, 'percentile', [
       {
         classificationName: 'Outra coisa',
         minValue: 0,
@@ -344,36 +349,33 @@ describe('reprocessamento explícito', () => {
       }
     ])
 
-    reprocessAssessment(handle, assessmentId)
+    await reprocessAssessment(handle, assessmentId)
 
-    const after = listResults(handle, assessmentId).find((row) => row.id === manual.id)
+    const after = (await listResults(handle, assessmentId)).find((row) => row.id === manual.id)
     expect(after!.classificationName).toBe('Decisão do profissional')
   })
 
-  it('conta os resultados que ficaram sem faixa correspondente', () => {
-    clearResults()
-    saveInitialRanges()
-    saveScore(30)
+  it('conta os resultados que ficaram sem faixa correspondente', async () => {
+    await clearResults()
+    await saveInitialRanges()
+    await saveScore(30)
 
     // Cobertura parcial: 30 fica de fora.
-    handle.raw
-      .prepare('DELETE FROM classification_ranges WHERE instrument_id = ?')
-      .run(instrumentId)
-    handle.raw
-      .prepare(
-        `INSERT INTO classification_ranges
-           (id, instrument_id, score_type, classification_name, min_value, max_value, color_id, version)
-         VALUES (?, ?, 'percentile', 'Alto', 60, 100, ?, 9)`
-      )
-      .run(randomUUID(), instrumentId, colorHighId)
+    await handle.db.execute(
+      sql`delete from classification_ranges where instrument_id = ${instrumentId}`
+    )
+    await handle.db.execute(sql`
+      insert into classification_ranges
+        (id, instrument_id, score_type, classification_name, min_value, max_value, color_id, version)
+      values (${randomUUID()}, ${instrumentId}, 'percentile', 'Alto', 60, 100, ${colorHighId}, 9)`)
 
-    const outcome = reprocessAssessment(handle, assessmentId)
+    const outcome = await reprocessAssessment(handle, assessmentId)
     expect(outcome.unresolved).toBe(1)
 
-    const [result] = listResults(handle, assessmentId)
+    const [result] = await listResults(handle, assessmentId)
     expect(result!.classificationName).toBeNull()
 
-    saveInitialRanges()
+    await saveInitialRanges()
   })
 })
 
@@ -388,21 +390,23 @@ describe('reprocessamento explícito', () => {
 describe('snapshot com faixas herdadas', () => {
   let subtestId: string
 
-  beforeAll(() => {
-    subtestId = createInstrument(handle, {
-      parentId: instrumentId,
-      name: 'Subteste que herda',
-      acronym: null,
-      cognitiveFunctionId: null,
-      minAgeYears: null,
-      maxAgeYears: null,
-      reference: null,
-      order: 0
-    }).id
+  beforeAll(async () => {
+    subtestId = (
+      await createInstrument(handle, {
+        parentId: instrumentId,
+        name: 'Subteste que herda',
+        acronym: null,
+        cognitiveFunctionId: null,
+        minAgeYears: null,
+        maxAgeYears: null,
+        reference: null,
+        order: 0
+      })
+    ).id
   })
 
-  function saveSubtestScore(value: number): ReturnType<typeof saveResult> {
-    return saveResult(handle, null, {
+  async function saveSubtestScore(value: number): Promise<ReturnType<typeof saveResult>> {
+    return await saveResult(handle, null, {
       assessmentId,
       instrumentId: subtestId,
       scoreType: 'percentile',
@@ -413,24 +417,24 @@ describe('snapshot com faixas herdadas', () => {
     })
   }
 
-  it('classifica pela faixa do pai e guarda o id dessa faixa', () => {
-    clearResults()
-    saveInitialRanges()
+  it('classifica pela faixa do pai e guarda o id dessa faixa', async () => {
+    await clearResults()
+    await saveInitialRanges()
 
-    const result = saveSubtestScore(30)
-    const parentRanges = listRanges(handle, instrumentId, 'percentile')
+    const result = await saveSubtestScore(30)
+    const parentRanges = await listRanges(handle, instrumentId, 'percentile')
 
     expect(result.classificationName).toBe('Inferior')
     expect(result.rangeId).toBe(parentRanges.find((range) => range.minValue === 0)!.id)
-    expect(listRanges(handle, subtestId, 'percentile')).toHaveLength(0)
+    expect(await listRanges(handle, subtestId, 'percentile')).toHaveLength(0)
   })
 
-  it('o snapshot do subteste também não muda quando as faixas do pai mudam', () => {
-    clearResults()
-    saveInitialRanges()
-    const result = saveSubtestScore(30)
+  it('o snapshot do subteste também não muda quando as faixas do pai mudam', async () => {
+    await clearResults()
+    await saveInitialRanges()
+    const result = await saveSubtestScore(30)
 
-    saveRanges(handle, instrumentId, 'percentile', [
+    await saveRanges(handle, instrumentId, 'percentile', [
       {
         classificationName: 'Tudo junto',
         minValue: 0,
@@ -441,9 +445,9 @@ describe('snapshot com faixas herdadas', () => {
       }
     ])
 
-    const stored = listResults(handle, assessmentId).find((row) => row.id === result.id)
+    const stored = (await listResults(handle, assessmentId)).find((row) => row.id === result.id)
     expect(stored!.classificationName).toBe('Inferior')
 
-    saveInitialRanges()
+    await saveInitialRanges()
   })
 })

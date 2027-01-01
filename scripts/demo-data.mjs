@@ -85,7 +85,8 @@ export function seedDemo(dbPath) {
       parentId,
       name,
       acronym,
-      cognitiveFunctionId: cognitiveFunctionName === null ? null : functionId(cognitiveFunctionName),
+      cognitiveFunctionId:
+        cognitiveFunctionName === null ? null : functionId(cognitiveFunctionName),
       minAgeYears: null,
       maxAgeYears: null,
       reference: null,

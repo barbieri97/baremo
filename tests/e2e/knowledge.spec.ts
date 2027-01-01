@@ -29,7 +29,11 @@ test.beforeAll(async () => {
   if (cache && existsSync(cache)) cpSync(cache, join(userDataDir, 'modelos'), { recursive: true })
 
   app = await electron.launch({
-    args: [join(process.cwd(), 'out/main/index.js'), `--user-data-dir=${userDataDir}`, '--no-sandbox'],
+    args: [
+      join(process.cwd(), 'out/main/index.js'),
+      `--user-data-dir=${userDataDir}`,
+      '--no-sandbox'
+    ],
     env: { ...process.env, NODE_ENV: 'production' }
   })
   page = await app.firstWindow()
