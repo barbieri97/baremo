@@ -152,7 +152,7 @@ export function renderComparativeReport(report: ComparativeReport): string {
   const body = html`
     ${documentHeader(report, 'Relatório Comparativo')}
     <p class="section__note">
-      Comparação entre a avaliação de ${report.assessmentDate} (A) e a de ${report.assessmentDateB}
+      Comparação entre a avaliação de ${report.assessmentDateA} (A) e a de ${report.assessmentDateB}
       (B).
     </p>
     ${

@@ -110,7 +110,7 @@ function formatValue(result: ResultRow): string {
           </td>
           <td class="text-fg-subtle" :class="WIDE">{{ result.notes ?? '' }}</td>
           <td class="text-right">
-            <span class="inline-flex gap-1">
+            <span class="inline-flex flex-col gap-1 @md:flex-row">
               <BaseIconButton
                 :icon="Pencil"
                 :label="`Editar ${labelOf(result)}`"

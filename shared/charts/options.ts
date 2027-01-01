@@ -144,7 +144,7 @@ export function functionRadarOption(
       radius: style.forPrint ? '58%' : '52%',
       center: ['50%', '52%'],
       indicator: withLevel.map((entry) => ({
-        name: style.forPrint ? truncateLabel(entry.name, 20) : wrapLabel(entry.name, 18),
+        name: wrapLabel(entry.name, 18),
         min: 1,
         max: 5
       })),

@@ -7,7 +7,7 @@
  */
 
 import { first } from '../db/gateway'
-import { eq } from 'drizzle-orm'
+import { eq, inArray } from 'drizzle-orm'
 import type { BaremoDatabase } from '../db/gateway'
 import { assessments, patients } from '../db/schema'
 import { getProfile } from '../repositories/config'
@@ -43,6 +43,7 @@ export interface ComparativeRow {
 }
 
 export interface ComparativeReport extends ReportContext {
+  readonly assessmentDateA: string
   readonly assessmentDateB: string
   readonly rows: readonly ComparativeRow[]
 }
@@ -81,14 +82,26 @@ async function buildContext(handle: BaremoDatabase, assessmentId: string): Promi
   }
 }
 
-/** Relatório comparativo (§7.1.4): duas avaliações do mesmo paciente. */
+/**
+ * Relatório comparativo (§7.1.4): duas avaliações do mesmo paciente.
+ *
+ * A é sempre a mais antiga, seja qual for a ordem escolhida: a variação é B − A, e
+ * invertida mostraria uma melhora como queda. O cabeçalho usa a mais recente.
+ */
 export async function buildComparativeReport(
   handle: BaremoDatabase,
-  assessmentIdA: string,
-  assessmentIdB: string
+  firstId: string,
+  secondId: string
 ): Promise<ComparativeReport> {
-  const context = await buildContext(handle, assessmentIdA)
-  const contextB = await buildContext(handle, assessmentIdB)
+  const dated = await handle.db
+    .select({ id: assessments.id, date: assessments.date })
+    .from(assessments)
+    .where(inArray(assessments.id, [firstId, secondId]))
+  const dateOf = (id: string): string => dated.find((item) => item.id === id)?.date ?? ''
+  const [assessmentIdA, assessmentIdB] =
+    dateOf(firstId) <= dateOf(secondId) ? [firstId, secondId] : [secondId, firstId]
+  const earlier = await buildContext(handle, assessmentIdA)
+  const context = await buildContext(handle, assessmentIdB)
 
   const results = await listResultsForAssessments(handle, [assessmentIdA, assessmentIdB])
   const functions = await listCognitiveFunctions(handle)
@@ -130,7 +143,12 @@ export async function buildComparativeReport(
   }
   collect(null, 'Sem função cognitiva associada', 0)
 
-  return { ...context, assessmentDateB: contextB.assessmentDate, rows }
+  return {
+    ...context,
+    assessmentDateA: earlier.assessmentDate,
+    assessmentDateB: context.assessmentDate,
+    rows
+  }
 }
 
 function groupBy<T, K>(items: readonly T[], key: (item: T) => K): Map<K, T[]> {

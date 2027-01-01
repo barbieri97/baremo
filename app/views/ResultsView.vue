@@ -264,8 +264,8 @@ async function exportPdf(): Promise<void> {
               {{ headline.below.length }} de {{ headline.total }}
             </strong>
             {{ headline.total === 1 ? 'função' : 'funções' }} com resultado abaixo do
-            esperado<template v-if="headline.below.length > 0">
-              :
+            {{ headline.below.length > 0 ? 'esperado:' : 'esperado.' }}
+            <template v-if="headline.below.length > 0">
               <span class="text-fg-muted">
                 {{
                   headline.below
