@@ -16,110 +16,110 @@
  *  - a prévia mostrada ao usuário é o que a aplicação de fato faz.
  */
 
+import { first, run } from '../../server/db/gateway'
 import { afterEach, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
-import { openDatabase } from '../../src/main/db/gateway'
-import type { BaremoDatabase } from '../../src/main/db/gateway'
-import { runMigrations } from '../../src/main/db/migrate'
-import { seedIfEmpty } from '../../src/main/db/seed'
-import { colors, instruments } from '../../src/main/db/schema'
+import { openTestDatabase } from '../helpers/db'
+import type { TestDatabase } from '../helpers/db'
+import type { BaremoDatabase } from '../../server/db/gateway'
+import { seedIfEmpty } from '../../server/db/seed'
+import { colors, instruments } from '../../server/db/schema'
 import {
   createCognitiveFunction,
   createInstrument,
   listCognitiveFunctions,
   listInstruments,
   updateInstrument
-} from '../../src/main/repositories/trees'
+} from '../../server/repositories/trees'
 import {
   describeRangeOrigin,
   listRanges,
   listResolvedRanges,
   saveRanges
-} from '../../src/main/repositories/classification-ranges'
-import { createPatient } from '../../src/main/repositories/patients'
-import { createAssessment, listResults, saveResult } from '../../src/main/repositories/assessments'
-import { buildCatalogFile } from '../../src/main/services/catalog/export'
+} from '../../server/repositories/classification-ranges'
+import { createPatient } from '../../server/repositories/patients'
+import { createAssessment, listResults, saveResult } from '../../server/repositories/assessments'
+import { buildCatalogFile } from '../../server/services/catalog/export'
 import {
   applyCatalogImport,
   parseCatalogFile,
   planCatalogImport
-} from '../../src/main/services/catalog/import'
-import type { CatalogFile } from '../../src/shared/contracts/catalog'
-import { CATALOG_FILE_SCHEMA } from '../../src/shared/contracts/catalog'
-import { ancestorPath } from '../../src/shared/domain/tree'
+} from '../../server/services/catalog/import'
+import type { CatalogFile } from '../../shared/contracts/catalog'
+import { CATALOG_FILE_SCHEMA } from '../../shared/contracts/catalog'
+import { ancestorPath } from '../../shared/domain/tree'
 
 let directory: string
 /** A instalação onde o catálogo é montado. */
-let origin: BaremoDatabase
+let origin: TestDatabase
 /** A instalação que recebe o catálogo — semeada por conta própria. */
-let target: BaremoDatabase
+let target: TestDatabase
 
-beforeEach(() => {
+beforeEach(async () => {
   directory = mkdtempSync(join(tmpdir(), 'baremo-catalog-'))
-  origin = freshDatabase('origem.db')
-  target = freshDatabase('destino.db')
+  origin = await freshDatabase('origem.db')
+  target = await freshDatabase('destino.db')
 })
 
-afterEach(() => {
-  origin.close()
-  target.close()
+afterEach(async () => {
+  await origin.close()
+  await target.close()
   rmSync(directory, { recursive: true, force: true })
 })
 
-function freshDatabase(name: string): BaremoDatabase {
-  const handle = openDatabase(join(directory, name))
-  runMigrations(handle)
-  seedIfEmpty(handle)
+async function freshDatabase(name: string): Promise<TestDatabase> {
+  const handle = await openTestDatabase(name)
+  await seedIfEmpty(handle)
   return handle
 }
 
 // ─── Apoio ───────────────────────────────────────────────────────────────────
 
-function colorIdByName(handle: BaremoDatabase, name: string): string {
-  const row = handle.db.select().from(colors).where(eq(colors.name, name)).get()
+async function colorIdByName(handle: BaremoDatabase, name: string): Promise<string> {
+  const row = await first(handle.db.select().from(colors).where(eq(colors.name, name)))
   if (!row) throw new Error(`Cor "${name}" não existe na paleta semeada.`)
   return row.id
 }
 
-function functionIdByName(handle: BaremoDatabase, name: string): string {
-  const row = listCognitiveFunctions(handle).find((node) => node.name === name)
+async function functionIdByName(handle: BaremoDatabase, name: string): Promise<string> {
+  const row = (await listCognitiveFunctions(handle)).find((node) => node.name === name)
   if (!row) throw new Error(`Função cognitiva "${name}" não existe na árvore semeada.`)
   return row.id
 }
 
 /** Instrumento com faixas de percentil completas, do jeito que a UI grava. */
-function seedInstrumentWithRanges(
+async function seedInstrumentWithRanges(
   handle: BaremoDatabase,
   options: {
     name: string
     parentId?: string | null
     cognitiveFunctionName?: string | null
   }
-): string {
-  const instrument = createInstrument(handle, {
+): Promise<string> {
+  const instrument = await createInstrument(handle, {
     parentId: options.parentId ?? null,
     name: options.name,
     acronym: null,
     cognitiveFunctionId:
       options.cognitiveFunctionName == null
         ? null
-        : functionIdByName(handle, options.cognitiveFunctionName),
+        : await functionIdByName(handle, options.cognitiveFunctionName),
     minAgeYears: null,
     maxAgeYears: null,
     reference: null,
     order: 0
   })
 
-  saveRanges(handle, instrument.id, 'percentile', [
+  await saveRanges(handle, instrument.id, 'percentile', [
     {
       classificationName: 'Inferior',
       minValue: 0,
       maxValue: 25,
-      colorId: colorIdByName(handle, 'Vermelho'),
+      colorId: await colorIdByName(handle, 'Vermelho'),
       level: null,
       inverted: false
     },
@@ -127,7 +127,7 @@ function seedInstrumentWithRanges(
       classificationName: 'Média',
       minValue: 25,
       maxValue: 75,
-      colorId: colorIdByName(handle, 'Amarelo claro'),
+      colorId: await colorIdByName(handle, 'Amarelo claro'),
       level: null,
       inverted: false
     },
@@ -135,7 +135,7 @@ function seedInstrumentWithRanges(
       classificationName: 'Superior',
       minValue: 75,
       maxValue: 100,
-      colorId: colorIdByName(handle, 'Verde escuro'),
+      colorId: await colorIdByName(handle, 'Verde escuro'),
       level: null,
       inverted: false
     }
@@ -145,27 +145,30 @@ function seedInstrumentWithRanges(
 }
 
 /** Exporta da origem e devolve o arquivo já pela via de leitura real (JSON). */
-function exportFile(handle: BaremoDatabase = origin): CatalogFile {
-  return parseCatalogFile(JSON.stringify(buildCatalogFile(handle, '0.2.3')))
+async function exportFile(handle: BaremoDatabase = origin): Promise<CatalogFile> {
+  return parseCatalogFile(JSON.stringify(await buildCatalogFile(handle, '0.2.3')))
 }
 
-function functionNameOf(handle: BaremoDatabase, instrumentId: string): string | null {
-  const instrument = listInstruments(handle).find((node) => node.id === instrumentId)
+async function functionNameOf(
+  handle: BaremoDatabase,
+  instrumentId: string
+): Promise<string | null> {
+  const instrument = (await listInstruments(handle)).find((node) => node.id === instrumentId)
   if (!instrument || instrument.cognitiveFunctionId === null) return null
-  const path = ancestorPath(listCognitiveFunctions(handle), instrument.cognitiveFunctionId)
+  const path = ancestorPath(await listCognitiveFunctions(handle), instrument.cognitiveFunctionId)
   return path.at(-1)?.name ?? null
 }
 
 // ─── Ida e volta ─────────────────────────────────────────────────────────────
 
 describe('exportar e importar', () => {
-  it('reconstrói instrumentos, faixas e vínculos em outra instalação', () => {
-    const id = seedInstrumentWithRanges(origin, {
+  it('reconstrói instrumentos, faixas e vínculos em outra instalação', async () => {
+    const id = await seedInstrumentWithRanges(origin, {
       name: 'Teste de Trilhas',
       cognitiveFunctionName: 'Atenção alternada'
     })
 
-    const report = applyCatalogImport(target, exportFile())
+    const report = await applyCatalogImport(target, await exportFile())
 
     expect(report.instruments).toEqual({ created: 1, updated: 0, unchanged: 0 })
     expect(report.rangeSets).toEqual({ created: 1, updated: 0, unchanged: 0 })
@@ -173,10 +176,10 @@ describe('exportar e importar', () => {
 
     // O id viaja: é o que permite que a próxima importação reconheça este mesmo
     // instrumento em vez de criar um segundo.
-    const imported = listInstruments(target).find((node) => node.id === id)
+    const imported = (await listInstruments(target)).find((node) => node.id === id)
     expect(imported?.name).toBe('Teste de Trilhas')
 
-    const ranges = listRanges(target, id, 'percentile')
+    const ranges = await listRanges(target, id, 'percentile')
     expect(ranges.map((range) => range.classificationName)).toEqual([
       'Inferior',
       'Média',
@@ -189,8 +192,8 @@ describe('exportar e importar', () => {
     ])
   })
 
-  it('religa a função cognitiva pelo NOME, e não pelo id da origem', () => {
-    const id = seedInstrumentWithRanges(origin, {
+  it('religa a função cognitiva pelo NOME, e não pelo id da origem', async () => {
+    const id = await seedInstrumentWithRanges(origin, {
       name: 'Stroop',
       cognitiveFunctionName: 'Controle inibitório'
     })
@@ -198,43 +201,47 @@ describe('exportar e importar', () => {
     // A premissa do teste: as duas instalações semearam a mesma árvore com ids
     // diferentes. Se fossem iguais, o teste passaria por acidente.
     expect(functionIdByName(origin, 'Controle inibitório')).not.toBe(
-      functionIdByName(target, 'Controle inibitório')
+      await functionIdByName(target, 'Controle inibitório')
     )
 
-    applyCatalogImport(target, exportFile())
+    await applyCatalogImport(target, await exportFile())
 
-    expect(functionNameOf(target, id)).toBe('Controle inibitório')
-    const imported = listInstruments(target).find((node) => node.id === id)
-    expect(imported?.cognitiveFunctionId).toBe(functionIdByName(target, 'Controle inibitório'))
+    expect(await functionNameOf(target, id)).toBe('Controle inibitório')
+    const imported = (await listInstruments(target)).find((node) => node.id === id)
+    expect(imported?.cognitiveFunctionId).toBe(
+      await functionIdByName(target, 'Controle inibitório')
+    )
   })
 
-  it('preserva a hierarquia mesmo com o filho listado antes do pai no arquivo', () => {
-    const parentId = createInstrument(origin, {
-      parentId: null,
-      name: 'WISC-V',
-      acronym: 'WISC-V',
-      cognitiveFunctionId: null,
-      minAgeYears: 6,
-      maxAgeYears: 16,
-      reference: null,
-      order: 0
-    }).id
-    const childId = seedInstrumentWithRanges(origin, { name: 'Semelhanças', parentId })
+  it('preserva a hierarquia mesmo com o filho listado antes do pai no arquivo', async () => {
+    const parentId = (
+      await createInstrument(origin, {
+        parentId: null,
+        name: 'WISC-V',
+        acronym: 'WISC-V',
+        cognitiveFunctionId: null,
+        minAgeYears: 6,
+        maxAgeYears: 16,
+        reference: null,
+        order: 0
+      })
+    ).id
+    const childId = await seedInstrumentWithRanges(origin, { name: 'Semelhanças', parentId })
 
-    const file = exportFile()
+    const file = await exportFile()
     // Filho ANTES do pai, explicitamente. A FK `instruments.parent_id` é real:
     // sem reordenar por profundidade, a inserção do filho estoura.
     file.instruments.sort((a, b) => (a.id === childId ? -1 : b.id === childId ? 1 : 0))
     expect(file.instruments[0]!.id).toBe(childId)
 
-    applyCatalogImport(target, file)
+    await applyCatalogImport(target, file)
 
-    const imported = listInstruments(target).find((node) => node.id === childId)
+    const imported = (await listInstruments(target)).find((node) => node.id === childId)
     expect(imported?.parentId).toBe(parentId)
   })
 
-  it('não leva nenhum dado de paciente no arquivo', () => {
-    const patient = createPatient(origin, {
+  it('não leva nenhum dado de paciente no arquivo', async () => {
+    const patient = await createPatient(origin, {
       fullName: 'Paciente de Teste',
       birthDate: '1990-05-04',
       sex: 'unspecified',
@@ -244,15 +251,15 @@ describe('exportar e importar', () => {
       contact: 'contato@exemplo.com',
       notes: 'Anotação sigilosa.'
     })
-    const instrumentId = seedInstrumentWithRanges(origin, { name: 'Teste' })
-    const assessment = createAssessment(origin, {
+    const instrumentId = await seedInstrumentWithRanges(origin, { name: 'Teste' })
+    const assessment = await createAssessment(origin, {
       patientId: patient.id,
       date: '2026-01-10',
       referralReason: null,
       complaint: null,
       notes: null
     })
-    saveResult(origin, null, {
+    await saveResult(origin, null, {
       assessmentId: assessment.id,
       instrumentId,
       scoreType: 'percentile',
@@ -262,13 +269,14 @@ describe('exportar e importar', () => {
       override: null
     })
 
-    const serialized = JSON.stringify(buildCatalogFile(origin, '0.2.3'))
+    const serialized = JSON.stringify(await buildCatalogFile(origin, '0.2.3'))
 
-    expect(Object.keys(buildCatalogFile(origin, '0.2.3'))).toEqual([
+    expect(Object.keys(await buildCatalogFile(origin, '0.2.3'))).toEqual([
       'schema',
       'exportedAt',
       'appVersion',
       'colors',
+      'cognitiveFunctions',
       'instruments',
       'ranges'
     ])
@@ -282,36 +290,36 @@ describe('exportar e importar', () => {
 // ─── Reimportação ────────────────────────────────────────────────────────────
 
 describe('reimportação do mesmo catálogo', () => {
-  it('não duplica nada e não incrementa a versão das faixas', () => {
-    const id = seedInstrumentWithRanges(origin, { name: 'Teste de Trilhas' })
-    const file = exportFile()
+  it('não duplica nada e não incrementa a versão das faixas', async () => {
+    const id = await seedInstrumentWithRanges(origin, { name: 'Teste de Trilhas' })
+    const file = await exportFile()
 
-    applyCatalogImport(target, file)
-    const versionAfterFirst = listRanges(target, id, 'percentile')[0]!.version
+    await applyCatalogImport(target, file)
+    const versionAfterFirst = (await listRanges(target, id, 'percentile'))[0]!.version
 
-    const second = applyCatalogImport(target, file)
+    const second = await applyCatalogImport(target, file)
 
     // Nada mudou na origem: nem "atualizado" nem "criado" — inalterado.
     expect(second.instruments).toEqual({ created: 0, updated: 0, unchanged: 1 })
     expect(second.rangeSets).toEqual({ created: 0, updated: 0, unchanged: 1 })
-    expect(listInstruments(target)).toHaveLength(1)
+    expect(await listInstruments(target)).toHaveLength(1)
 
     // A versão é o que liga um resultado ao conjunto com que foi classificado
     // (§4.8). Subir sem mudança nenhuma esvaziaria esse rastro.
-    expect(listRanges(target, id, 'percentile')[0]!.version).toBe(versionAfterFirst)
+    expect((await listRanges(target, id, 'percentile'))[0]!.version).toBe(versionAfterFirst)
   })
 
-  it('leva nível e inversão para um destino que já tinha o conjunto sem eles', () => {
+  it('leva nível e inversão para um destino que já tinha o conjunto sem eles', async () => {
     // O caso real: o catálogo foi exportado, os níveis foram preenchidos no
     // arquivo e ele volta para a MESMA instalação. Tudo o que define a faixa —
     // nome, limites, cor — continua idêntico ao que está gravado; só nível e
     // inversão mudaram. Se a comparação de "já é igual" ignorar esses dois
     // campos, o conjunto é dado como inalterado e a edição do usuário some sem
     // erro nenhum — que é o pior desfecho possível para uma importação.
-    const id = seedInstrumentWithRanges(origin, { name: 'Escala de Sintomas' })
-    applyCatalogImport(target, exportFile())
+    const id = await seedInstrumentWithRanges(origin, { name: 'Escala de Sintomas' })
+    await applyCatalogImport(target, await exportFile())
 
-    const file = exportFile()
+    const file = await exportFile()
     const set = file.ranges.find((entry) => entry.instrumentId === id)!
     const graded = {
       ...file,
@@ -329,24 +337,24 @@ describe('reimportação do mesmo catálogo', () => {
       )
     }
 
-    const report = applyCatalogImport(target, graded)
+    const report = await applyCatalogImport(target, graded)
     expect(report.rangeSets).toEqual({ created: 0, updated: 1, unchanged: 0 })
 
-    const ranges = listRanges(target, id, 'percentile')
+    const ranges = await listRanges(target, id, 'percentile')
     expect(ranges.map((range) => range.level)).toEqual([3, 2, 1])
     expect(ranges.every((range) => range.inverted)).toBe(true)
   })
 
-  it('dá o conjunto por inalterado quando nível e inversão também são iguais', () => {
+  it('dá o conjunto por inalterado quando nível e inversão também são iguais', async () => {
     // A contrapartida do teste acima: incluir os dois campos na comparação não
     // pode fazer toda reimportação parecer uma mudança. A versão da faixa é o
     // rastro do snapshot (§4.8) e não pode subir à toa.
-    const id = seedInstrumentWithRanges(origin, { name: 'Escala de Sintomas' })
-    saveRanges(
+    const id = await seedInstrumentWithRanges(origin, { name: 'Escala de Sintomas' })
+    await saveRanges(
       origin,
       id,
       'percentile',
-      listRanges(origin, id, 'percentile').map((range, index) => ({
+      (await listRanges(origin, id, 'percentile')).map((range, index) => ({
         classificationName: range.classificationName,
         minValue: range.minValue,
         maxValue: range.maxValue,
@@ -356,32 +364,33 @@ describe('reimportação do mesmo catálogo', () => {
       }))
     )
 
-    const file = exportFile()
-    applyCatalogImport(target, file)
-    const versionAfterFirst = listRanges(target, id, 'percentile')[0]!.version
+    const file = await exportFile()
+    await applyCatalogImport(target, file)
+    const versionAfterFirst = (await listRanges(target, id, 'percentile'))[0]!.version
 
-    const second = applyCatalogImport(target, file)
+    const second = await applyCatalogImport(target, file)
     expect(second.rangeSets).toEqual({ created: 0, updated: 0, unchanged: 1 })
-    expect(listRanges(target, id, 'percentile')[0]!.version).toBe(versionAfterFirst)
+    expect((await listRanges(target, id, 'percentile'))[0]!.version).toBe(versionAfterFirst)
   })
 
-  it('atualiza só o que mudou na origem, e deixa o resto quieto', () => {
-    const id = seedInstrumentWithRanges(origin, { name: 'Teste de Trilhas' })
-    seedInstrumentWithRanges(origin, { name: 'Teste que não vai mudar' })
-    applyCatalogImport(target, exportFile())
-    const versionBefore = listRanges(target, id, 'percentile')[0]!.version
+  it('atualiza só o que mudou na origem, e deixa o resto quieto', async () => {
+    const id = await seedInstrumentWithRanges(origin, { name: 'Teste de Trilhas' })
+    await seedInstrumentWithRanges(origin, { name: 'Teste que não vai mudar' })
+    await applyCatalogImport(target, await exportFile())
+    const versionBefore = (await listRanges(target, id, 'percentile'))[0]!.version
 
-    origin.db
-      .update(instruments)
-      .set({ name: 'Teste de Trilhas (TMT)', acronym: 'TMT' })
-      .where(eq(instruments.id, id))
-      .run()
-    saveRanges(origin, id, 'percentile', [
+    await run(
+      origin.db
+        .update(instruments)
+        .set({ name: 'Teste de Trilhas (TMT)', acronym: 'TMT' })
+        .where(eq(instruments.id, id))
+    )
+    await saveRanges(origin, id, 'percentile', [
       {
         classificationName: 'Abaixo da média',
         minValue: 0,
         maxValue: 50,
-        colorId: colorIdByName(origin, 'Vermelho'),
+        colorId: await colorIdByName(origin, 'Vermelho'),
         level: null,
         inverted: false
       },
@@ -389,47 +398,47 @@ describe('reimportação do mesmo catálogo', () => {
         classificationName: 'Acima da média',
         minValue: 50,
         maxValue: 100,
-        colorId: colorIdByName(origin, 'Verde escuro'),
+        colorId: await colorIdByName(origin, 'Verde escuro'),
         level: null,
         inverted: false
       }
     ])
 
-    const report = applyCatalogImport(target, exportFile())
+    const report = await applyCatalogImport(target, await exportFile())
 
     // O segundo instrumento e as faixas dele não foram tocados nem contados.
     expect(report.instruments).toEqual({ created: 0, updated: 1, unchanged: 1 })
     expect(report.rangeSets).toEqual({ created: 0, updated: 1, unchanged: 1 })
 
-    const imported = listInstruments(target).find((node) => node.id === id)
+    const imported = (await listInstruments(target)).find((node) => node.id === id)
     expect(imported?.name).toBe('Teste de Trilhas (TMT)')
     expect(imported?.acronym).toBe('TMT')
 
-    const ranges = listRanges(target, id, 'percentile')
+    const ranges = await listRanges(target, id, 'percentile')
     expect(ranges).toHaveLength(2)
     expect(ranges[0]!.version).toBeGreaterThan(versionBefore)
   })
 
-  it('não exclui o que já existia no destino e não está no arquivo', () => {
-    seedInstrumentWithRanges(origin, { name: 'Teste da origem' })
-    const localId = seedInstrumentWithRanges(target, { name: 'Teste só do destino' })
+  it('não exclui o que já existia no destino e não está no arquivo', async () => {
+    await seedInstrumentWithRanges(origin, { name: 'Teste da origem' })
+    const localId = await seedInstrumentWithRanges(target, { name: 'Teste só do destino' })
 
-    applyCatalogImport(target, exportFile())
+    await applyCatalogImport(target, await exportFile())
 
-    const survivor = listInstruments(target).find((node) => node.id === localId)
+    const survivor = (await listInstruments(target)).find((node) => node.id === localId)
     expect(survivor?.name).toBe('Teste só do destino')
-    expect(listRanges(target, localId, 'percentile')).toHaveLength(3)
+    expect(await listRanges(target, localId, 'percentile')).toHaveLength(3)
   })
 })
 
 // ─── ADR-004 ─────────────────────────────────────────────────────────────────
 
 describe('snapshot de classificação (ADR-004)', () => {
-  it('não reclassifica resultado já lançado quando a importação troca as faixas', () => {
-    const id = seedInstrumentWithRanges(origin, { name: 'Teste de Trilhas' })
-    applyCatalogImport(target, exportFile())
+  it('não reclassifica resultado já lançado quando a importação troca as faixas', async () => {
+    const id = await seedInstrumentWithRanges(origin, { name: 'Teste de Trilhas' })
+    await applyCatalogImport(target, await exportFile())
 
-    const patient = createPatient(target, {
+    const patient = await createPatient(target, {
       fullName: 'Paciente',
       birthDate: '1990-01-01',
       sex: 'unspecified',
@@ -439,14 +448,14 @@ describe('snapshot de classificação (ADR-004)', () => {
       contact: null,
       notes: null
     })
-    const assessment = createAssessment(target, {
+    const assessment = await createAssessment(target, {
       patientId: patient.id,
       date: '2026-01-10',
       referralReason: null,
       complaint: null,
       notes: null
     })
-    saveResult(target, null, {
+    await saveResult(target, null, {
       assessmentId: assessment.id,
       instrumentId: id,
       scoreType: 'percentile',
@@ -456,15 +465,15 @@ describe('snapshot de classificação (ADR-004)', () => {
       override: null
     })
 
-    expect(listResults(target, assessment.id)[0]!.classificationName).toBe('Superior')
+    expect((await listResults(target, assessment.id))[0]!.classificationName).toBe('Superior')
 
     // A origem renomeia a faixa em que o valor 80 cai e reexporta.
-    saveRanges(origin, id, 'percentile', [
+    await saveRanges(origin, id, 'percentile', [
       {
         classificationName: 'Inferior',
         minValue: 0,
         maxValue: 25,
-        colorId: colorIdByName(origin, 'Vermelho'),
+        colorId: await colorIdByName(origin, 'Vermelho'),
         level: null,
         inverted: false
       },
@@ -472,7 +481,7 @@ describe('snapshot de classificação (ADR-004)', () => {
         classificationName: 'Média',
         minValue: 25,
         maxValue: 75,
-        colorId: colorIdByName(origin, 'Amarelo claro'),
+        colorId: await colorIdByName(origin, 'Amarelo claro'),
         level: null,
         inverted: false
       },
@@ -480,18 +489,18 @@ describe('snapshot de classificação (ADR-004)', () => {
         classificationName: 'Muito acima da média',
         minValue: 75,
         maxValue: 100,
-        colorId: colorIdByName(origin, 'Verde escuro'),
+        colorId: await colorIdByName(origin, 'Verde escuro'),
         level: null,
         inverted: false
       }
     ])
 
-    applyCatalogImport(target, exportFile())
+    await applyCatalogImport(target, await exportFile())
 
     // O laudo já emitido continua dizendo o que dizia. Reclassificar exige a
     // ação explícita de reprocessar.
-    expect(listResults(target, assessment.id)[0]!.classificationName).toBe('Superior')
-    expect(listRanges(target, id, 'percentile').map((r) => r.classificationName)).toContain(
+    expect((await listResults(target, assessment.id))[0]!.classificationName).toBe('Superior')
+    expect((await listRanges(target, id, 'percentile')).map((r) => r.classificationName)).toContain(
       'Muito acima da média'
     )
   })
@@ -500,40 +509,41 @@ describe('snapshot de classificação (ADR-004)', () => {
 // ─── Cores ───────────────────────────────────────────────────────────────────
 
 describe('paleta', () => {
-  it('reaproveita a cor do destino quando o hex já existe, sem criar duplicata', () => {
-    seedInstrumentWithRanges(origin, { name: 'Teste' })
-    const paletteBefore = target.db.select().from(colors).all().length
+  it('reaproveita a cor do destino quando o hex já existe, sem criar duplicata', async () => {
+    await seedInstrumentWithRanges(origin, { name: 'Teste' })
+    const paletteBefore = (await target.db.select().from(colors)).length
 
-    const report = applyCatalogImport(target, exportFile())
+    const report = await applyCatalogImport(target, await exportFile())
 
     expect(report.colors).toEqual({ created: 0, matched: 3 })
-    expect(target.db.select().from(colors).all()).toHaveLength(paletteBefore)
+    expect(await target.db.select().from(colors)).toHaveLength(paletteBefore)
   })
 
-  it('cria no destino a cor personalizada que só existe na origem', () => {
+  it('cria no destino a cor personalizada que só existe na origem', async () => {
     const customId = randomUUID()
-    origin.db
-      .insert(colors)
-      .values({
+    await run(
+      origin.db.insert(colors).values({
         id: customId,
         name: 'Roxo do consultório',
         hex: '#6B46C1',
         order: 99,
         isSeed: false
       })
-      .run()
+    )
 
-    const instrumentId = createInstrument(origin, {
-      parentId: null,
-      name: 'Teste',
-      acronym: null,
-      cognitiveFunctionId: null,
-      minAgeYears: null,
-      maxAgeYears: null,
-      reference: null,
-      order: 0
-    }).id
-    saveRanges(origin, instrumentId, 'percentile', [
+    const instrumentId = (
+      await createInstrument(origin, {
+        parentId: null,
+        name: 'Teste',
+        acronym: null,
+        cognitiveFunctionId: null,
+        minAgeYears: null,
+        maxAgeYears: null,
+        reference: null,
+        order: 0
+      })
+    ).id
+    await saveRanges(origin, instrumentId, 'percentile', [
       {
         classificationName: 'Tudo',
         minValue: 0,
@@ -544,71 +554,79 @@ describe('paleta', () => {
       }
     ])
 
-    const report = applyCatalogImport(target, exportFile())
+    const report = await applyCatalogImport(target, await exportFile())
 
     expect(report.colors).toEqual({ created: 1, matched: 0 })
-    const created = target.db.select().from(colors).where(eq(colors.id, customId)).get()
+    const created = await first(target.db.select().from(colors).where(eq(colors.id, customId)))
     expect(created?.hex).toBe('#6B46C1')
     expect(created?.isSeed).toBe(false)
 
     // Segunda importação: a cor já está lá e é reconhecida pelo hex.
-    expect(applyCatalogImport(target, exportFile()).colors).toEqual({ created: 0, matched: 1 })
+    expect((await applyCatalogImport(target, await exportFile())).colors).toEqual({
+      created: 0,
+      matched: 1
+    })
   })
 })
 
 // ─── Avisos ──────────────────────────────────────────────────────────────────
 
 describe('avisos', () => {
-  it('importa sem vínculo e avisa quando a função cognitiva não existe no destino', () => {
-    const customFunction = createCognitiveFunction(origin, {
+  it('importa sem vínculo e avisa quando a função cognitiva não existe no destino', async () => {
+    const customFunction = await createCognitiveFunction(origin, {
       parentId: null,
       name: 'Função que só existe na origem',
       description: null,
       order: 50
     })
-    const id = createInstrument(origin, {
-      parentId: null,
-      name: 'Teste',
-      acronym: null,
-      cognitiveFunctionId: customFunction.id,
-      minAgeYears: null,
-      maxAgeYears: null,
-      reference: null,
-      order: 0
-    }).id
+    const id = (
+      await createInstrument(origin, {
+        parentId: null,
+        name: 'Teste',
+        acronym: null,
+        cognitiveFunctionId: customFunction.id,
+        minAgeYears: null,
+        maxAgeYears: null,
+        reference: null,
+        order: 0
+      })
+    ).id
 
-    const report = applyCatalogImport(target, exportFile())
+    // Arquivo do desktop: não declara as funções, então nada é criado por conta própria.
+    const { cognitiveFunctions: _declared, ...legacy } = await exportFile()
+    const report = await applyCatalogImport(target, legacy)
 
     expect(report.instruments.created).toBe(1)
+    expect(report.functions.created).toBe(0)
     expect(report.warnings).toHaveLength(1)
     expect(report.warnings[0]!.code).toBe('unknown_cognitive_function')
     expect(report.warnings[0]!.message).toContain('Função que só existe na origem')
 
-    const imported = listInstruments(target).find((node) => node.id === id)
+    const imported = (await listInstruments(target)).find((node) => node.id === id)
     expect(imported?.cognitiveFunctionId).toBeNull()
   })
 
-  it('avisa quando o destino já tem um instrumento de mesmo nome no mesmo nível', () => {
-    seedInstrumentWithRanges(origin, { name: 'Stroop' })
-    seedInstrumentWithRanges(target, { name: 'Stroop' })
+  it('avisa quando o destino já tem um instrumento de mesmo nome no mesmo nível', async () => {
+    await seedInstrumentWithRanges(origin, { name: 'Stroop' })
+    await seedInstrumentWithRanges(target, { name: 'Stroop' })
 
-    const report = applyCatalogImport(target, exportFile())
+    const report = await applyCatalogImport(target, await exportFile())
 
     expect(report.warnings.map((warning) => warning.code)).toEqual(['duplicate_name'])
     // Os dois convivem: mesclar por nome sobrescreveria as faixas de quem já
     // tinha o instrumento cadastrado com outra normatização.
-    expect(listInstruments(target).filter((node) => node.name === 'Stroop')).toHaveLength(2)
+    expect((await listInstruments(target)).filter((node) => node.name === 'Stroop')).toHaveLength(2)
   })
 })
 
 // ─── Recusa ──────────────────────────────────────────────────────────────────
 
 describe('arquivo inválido', () => {
-  it('recusa o que não é JSON', () => {
+  it('recusa o que não é JSON', async () => {
     expect(() => parseCatalogFile('isto não é json')).toThrowError(/não é um JSON válido/)
   })
 
-  it('recusa arquivo de outro formato ou de versão incompatível', () => {
+  it('recusa arquivo de outro formato ou de versão incompatível', async () => {
     expect(() =>
       parseCatalogFile(JSON.stringify({ schema: 'baremo/catalog@2', instruments: [] }))
     ).toThrowError(/não é um catálogo do Baremo válido/)
@@ -619,7 +637,7 @@ describe('arquivo inválido', () => {
     ).toThrowError(/não é um catálogo do Baremo válido/)
   })
 
-  it('recusa hierarquia circular', () => {
+  it('recusa hierarquia circular', async () => {
     const a = randomUUID()
     const b = randomUUID()
     const file = baseFile({
@@ -629,13 +647,15 @@ describe('arquivo inválido', () => {
       ]
     })
 
-    expect(() => applyCatalogImport(target, file)).toThrowError(/circular/)
-    expect(listInstruments(target)).toHaveLength(0)
+    await expect((async () => await applyCatalogImport(target, file))()).rejects.toThrowError(
+      /circular/
+    )
+    expect(await listInstruments(target)).toHaveLength(0)
   })
 
-  it('recusa conjunto de faixas com sobreposição, sem gravar nada', () => {
+  it('recusa conjunto de faixas com sobreposição, sem gravar nada', async () => {
     const id = randomUUID()
-    const colorId = colorIdByName(target, 'Vermelho')
+    const colorId = await colorIdByName(target, 'Vermelho')
     const file = baseFile({
       colors: [{ id: colorId, name: 'Vermelho', hex: '#C53030' }],
       instruments: [instrumentEntry({ id, parentId: null, name: 'Instrumento novo' })],
@@ -651,12 +671,14 @@ describe('arquivo inválido', () => {
       ]
     })
 
-    expect(() => applyCatalogImport(target, file)).toThrowError(/inconsistente/)
+    await expect((async () => await applyCatalogImport(target, file))()).rejects.toThrowError(
+      /inconsistente/
+    )
     // Tudo ou nada: o instrumento da mesma importação não pode ter ficado.
-    expect(listInstruments(target)).toHaveLength(0)
+    expect(await listInstruments(target)).toHaveLength(0)
   })
 
-  it('recusa faixa que aponta para cor ausente do próprio arquivo', () => {
+  it('recusa faixa que aponta para cor ausente do próprio arquivo', async () => {
     const id = randomUUID()
     const file = baseFile({
       colors: [],
@@ -672,8 +694,10 @@ describe('arquivo inválido', () => {
       ]
     })
 
-    expect(() => applyCatalogImport(target, file)).toThrowError(/cor que não está/)
-    expect(listInstruments(target)).toHaveLength(0)
+    await expect((async () => await applyCatalogImport(target, file))()).rejects.toThrowError(
+      /cor que não está/
+    )
+    expect(await listInstruments(target)).toHaveLength(0)
   })
 
   /**
@@ -681,7 +705,7 @@ describe('arquivo inválido', () => {
    * sem transação. Esta não: o id repetido só estoura na SEGUNDA inserção, com a
    * primeira já gravada. É o teste que de fato exercita o rollback.
    */
-  it('desfaz o que já havia gravado quando a falha acontece no meio da aplicação', () => {
+  it('desfaz o que já havia gravado quando a falha acontece no meio da aplicação', async () => {
     const repeated = randomUUID()
     const file = baseFile({
       instruments: [
@@ -691,13 +715,13 @@ describe('arquivo inválido', () => {
       ]
     })
 
-    expect(() => applyCatalogImport(target, file)).toThrowError()
-    expect(listInstruments(target)).toHaveLength(0)
+    await expect((async () => await applyCatalogImport(target, file))()).rejects.toThrowError()
+    expect(await listInstruments(target)).toHaveLength(0)
   })
 
-  it('recusa faixas de instrumento que não está no arquivo', () => {
+  it('recusa faixas de instrumento que não está no arquivo', async () => {
     const file = baseFile({
-      colors: [{ id: colorIdByName(target, 'Vermelho'), name: 'Vermelho', hex: '#C53030' }],
+      colors: [{ id: await colorIdByName(target, 'Vermelho'), name: 'Vermelho', hex: '#C53030' }],
       instruments: [],
       ranges: [
         {
@@ -708,7 +732,7 @@ describe('arquivo inválido', () => {
               classificationName: 'Tudo',
               minValue: 0,
               maxValue: 100,
-              colorId: colorIdByName(target, 'Vermelho'),
+              colorId: await colorIdByName(target, 'Vermelho'),
               level: null,
               inverted: false
             }
@@ -717,38 +741,40 @@ describe('arquivo inválido', () => {
       ]
     })
 
-    expect(() => applyCatalogImport(target, file)).toThrowError(/instrumento que não está/)
+    await expect((async () => await applyCatalogImport(target, file))()).rejects.toThrowError(
+      /instrumento que não está/
+    )
   })
 })
 
 // ─── Prévia ──────────────────────────────────────────────────────────────────
 
 describe('prévia', () => {
-  it('anuncia exatamente o que a aplicação faz', () => {
-    seedInstrumentWithRanges(origin, {
+  it('anuncia exatamente o que a aplicação faz', async () => {
+    await seedInstrumentWithRanges(origin, {
       name: 'Teste com função ausente',
       cognitiveFunctionName: null
     })
-    seedInstrumentWithRanges(origin, {
+    await seedInstrumentWithRanges(origin, {
       name: 'Teste com função',
       cognitiveFunctionName: 'Planejamento'
     })
-    const file = exportFile()
+    const file = await exportFile()
 
-    const plan = planCatalogImport(target, file)
-    const applied = applyCatalogImport(target, file)
+    const plan = await planCatalogImport(target, file)
+    const applied = await applyCatalogImport(target, file)
 
     expect(plan).toEqual(applied)
     expect(plan.instruments).toEqual({ created: 2, updated: 0, unchanged: 0 })
     expect(plan.rangeSets).toEqual({ created: 2, updated: 0, unchanged: 0 })
   })
 
-  it('não escreve nada ao calcular a prévia', () => {
-    seedInstrumentWithRanges(origin, { name: 'Teste' })
+  it('não escreve nada ao calcular a prévia', async () => {
+    await seedInstrumentWithRanges(origin, { name: 'Teste' })
 
-    planCatalogImport(target, exportFile())
+    await planCatalogImport(target, await exportFile())
 
-    expect(listInstruments(target)).toHaveLength(0)
+    expect(await listInstruments(target)).toHaveLength(0)
   })
 })
 
@@ -794,48 +820,50 @@ function instrumentEntry(options: {
  * existe para remover.
  */
 describe('herança de faixas', () => {
-  it('o subteste que herda viaja sem conjunto e continua herdando no destino', () => {
-    const rootId = seedInstrumentWithRanges(origin, { name: 'Teste' })
-    const childId = createInstrument(origin, {
-      parentId: rootId,
-      name: 'Subteste',
-      acronym: null,
-      cognitiveFunctionId: null,
-      minAgeYears: null,
-      maxAgeYears: null,
-      reference: null,
-      order: 0
-    }).id
+  it('o subteste que herda viaja sem conjunto e continua herdando no destino', async () => {
+    const rootId = await seedInstrumentWithRanges(origin, { name: 'Teste' })
+    const childId = (
+      await createInstrument(origin, {
+        parentId: rootId,
+        name: 'Subteste',
+        acronym: null,
+        cognitiveFunctionId: null,
+        minAgeYears: null,
+        maxAgeYears: null,
+        reference: null,
+        order: 0
+      })
+    ).id
 
-    const file = exportFile()
+    const file = await exportFile()
     expect(file.ranges.map((set) => set.instrumentId)).toEqual([rootId])
     expect(file.instruments.find((node) => node.id === childId)!.inheritsRanges).toBe(true)
 
-    applyCatalogImport(target, file)
+    await applyCatalogImport(target, file)
 
-    expect(listRanges(target, childId, 'percentile')).toHaveLength(0)
-    expect(listResolvedRanges(target, childId, 'percentile').ranges).toHaveLength(3)
-    expect(describeRangeOrigin(target, childId).ownerId).toBe(rootId)
+    expect(await listRanges(target, childId, 'percentile')).toHaveLength(0)
+    expect((await listResolvedRanges(target, childId, 'percentile')).ranges).toHaveLength(3)
+    expect((await describeRangeOrigin(target, childId)).ownerId).toBe(rootId)
   })
 
-  it('o subteste personalizado viaja com o conjunto dele e continua próprio', () => {
-    const rootId = seedInstrumentWithRanges(origin, { name: 'Teste' })
-    const childId = seedInstrumentWithRanges(origin, { name: 'Subteste', parentId: rootId })
-    saveRanges(origin, childId, 'percentile', [
+  it('o subteste personalizado viaja com o conjunto dele e continua próprio', async () => {
+    const rootId = await seedInstrumentWithRanges(origin, { name: 'Teste' })
+    const childId = await seedInstrumentWithRanges(origin, { name: 'Subteste', parentId: rootId })
+    await saveRanges(origin, childId, 'percentile', [
       {
         classificationName: 'Tudo junto',
         minValue: 0,
         maxValue: 100,
-        colorId: colorIdByName(origin, 'Verde escuro'),
+        colorId: await colorIdByName(origin, 'Verde escuro'),
         level: 3,
         inverted: false
       }
     ])
 
-    applyCatalogImport(target, exportFile())
+    await applyCatalogImport(target, await exportFile())
 
-    expect(describeRangeOrigin(target, childId).inherited).toBe(false)
-    expect(listRanges(target, childId, 'percentile')).toHaveLength(1)
+    expect((await describeRangeOrigin(target, childId)).inherited).toBe(false)
+    expect(await listRanges(target, childId, 'percentile')).toHaveLength(1)
   })
 
   /**
@@ -844,24 +872,26 @@ describe('herança de faixas', () => {
    * personalizações; deduzir pela presença do conjunto preserva o arquivo como
    * ele foi gravado.
    */
-  it('um arquivo sem o campo deduz a herança pela presença do conjunto', () => {
-    const rootId = seedInstrumentWithRanges(origin, { name: 'Teste' })
-    const ownerId = seedInstrumentWithRanges(origin, { name: 'Com faixas', parentId: rootId })
-    const heirId = createInstrument(origin, {
-      parentId: rootId,
-      name: 'Sem faixas',
-      acronym: null,
-      cognitiveFunctionId: null,
-      minAgeYears: null,
-      maxAgeYears: null,
-      reference: null,
-      order: 1
-    }).id
+  it('um arquivo sem o campo deduz a herança pela presença do conjunto', async () => {
+    const rootId = await seedInstrumentWithRanges(origin, { name: 'Teste' })
+    const ownerId = await seedInstrumentWithRanges(origin, { name: 'Com faixas', parentId: rootId })
+    const heirId = (
+      await createInstrument(origin, {
+        parentId: rootId,
+        name: 'Sem faixas',
+        acronym: null,
+        cognitiveFunctionId: null,
+        minAgeYears: null,
+        maxAgeYears: null,
+        reference: null,
+        order: 1
+      })
+    ).id
 
     const legacy = parseCatalogFile(
       JSON.stringify({
-        ...buildCatalogFile(origin, '0.4.0'),
-        instruments: buildCatalogFile(origin, '0.4.0').instruments.map((node) => {
+        ...(await buildCatalogFile(origin, '0.4.0')),
+        instruments: (await buildCatalogFile(origin, '0.4.0')).instruments.map((node) => {
           const { inheritsRanges: _dropped, ...rest } = node
           return rest
         })
@@ -869,58 +899,58 @@ describe('herança de faixas', () => {
     )
     expect(legacy.instruments.every((node) => node.inheritsRanges === undefined)).toBe(true)
 
-    applyCatalogImport(target, legacy)
+    await applyCatalogImport(target, legacy)
 
-    expect(describeRangeOrigin(target, ownerId).inherited).toBe(false)
-    expect(describeRangeOrigin(target, heirId).inherited).toBe(true)
-    expect(describeRangeOrigin(target, heirId).ownerId).toBe(rootId)
+    expect((await describeRangeOrigin(target, ownerId)).inherited).toBe(false)
+    expect((await describeRangeOrigin(target, heirId)).inherited).toBe(true)
+    expect((await describeRangeOrigin(target, heirId)).ownerId).toBe(rootId)
   })
 })
 
 describe('funções secundárias', () => {
-  function seedFdt(): string {
-    const id = seedInstrumentWithRanges(origin, {
+  async function seedFdt(): Promise<string> {
+    const id = await seedInstrumentWithRanges(origin, {
       name: 'FDT',
       cognitiveFunctionName: 'Controle inibitório'
     })
-    const current = listInstruments(origin).find((node) => node.id === id)!
-    updateInstrument(origin, id, {
+    const current = (await listInstruments(origin)).find((node) => node.id === id)!
+    await updateInstrument(origin, id, {
       ...current,
       secondaryFunctionIds: [
-        functionIdByName(origin, 'Planejamento'),
-        functionIdByName(origin, 'Atenção alternada')
+        await functionIdByName(origin, 'Planejamento'),
+        await functionIdByName(origin, 'Atenção alternada')
       ]
     })
     return id
   }
 
-  function secondaryNamesOf(handle: BaremoDatabase, instrumentId: string): string[] {
-    const instrument = listInstruments(handle).find((node) => node.id === instrumentId)!
-    const functions = listCognitiveFunctions(handle)
+  async function secondaryNamesOf(handle: BaremoDatabase, instrumentId: string): Promise<string[]> {
+    const instrument = (await listInstruments(handle)).find((node) => node.id === instrumentId)!
+    const functions = await listCognitiveFunctions(handle)
     return instrument.secondaryFunctionIds.map(
       (id) => functions.find((node) => node.id === id)!.name
     )
   }
 
-  it('viajam por nome, na ordem, e a reimportação não acusa mudança', () => {
-    const id = seedFdt()
-    const file = exportFile()
+  it('viajam por nome, na ordem, e a reimportação não acusa mudança', async () => {
+    const id = await seedFdt()
+    const file = await exportFile()
     expect(file.instruments[0]?.secondaryFunctionPaths).toHaveLength(2)
 
-    applyCatalogImport(target, file)
-    expect(secondaryNamesOf(target, id)).toEqual(['Planejamento', 'Atenção alternada'])
+    await applyCatalogImport(target, file)
+    expect(await secondaryNamesOf(target, id)).toEqual(['Planejamento', 'Atenção alternada'])
 
-    expect(planCatalogImport(target, file).instruments.unchanged).toBe(1)
+    expect((await planCatalogImport(target, file)).instruments.unchanged).toBe(1)
   })
 
-  it('arquivo antigo, sem o campo, continua válido e não mexe nas secundárias gravadas', () => {
-    const id = seedFdt()
-    applyCatalogImport(target, exportFile())
+  it('arquivo antigo, sem o campo, continua válido e não mexe nas secundárias gravadas', async () => {
+    const id = await seedFdt()
+    await applyCatalogImport(target, await exportFile())
 
     const legacy = parseCatalogFile(
       JSON.stringify({
-        ...buildCatalogFile(origin, '0.18.1'),
-        instruments: buildCatalogFile(origin, '0.18.1').instruments.map((node) => {
+        ...(await buildCatalogFile(origin, '0.18.1')),
+        instruments: (await buildCatalogFile(origin, '0.18.1')).instruments.map((node) => {
           const { secondaryFunctionPaths: _dropped, ...rest } = node
           return rest
         })
@@ -928,13 +958,13 @@ describe('funções secundárias', () => {
     )
     expect(legacy.instruments[0]?.secondaryFunctionPaths).toBeUndefined()
 
-    applyCatalogImport(target, legacy)
-    expect(secondaryNamesOf(target, id)).toEqual(['Planejamento', 'Atenção alternada'])
+    await applyCatalogImport(target, legacy)
+    expect(await secondaryNamesOf(target, id)).toEqual(['Planejamento', 'Atenção alternada'])
   })
 
-  it('caminho que não existe no destino vira aviso e é pulado', () => {
-    const id = seedFdt()
-    const file = exportFile()
+  it('caminho que não existe no destino vira aviso e é pulado', async () => {
+    const id = await seedFdt()
+    const file = await exportFile()
     const tampered: CatalogFile = {
       ...file,
       instruments: file.instruments.map((node) => ({
@@ -943,10 +973,10 @@ describe('funções secundárias', () => {
       }))
     }
 
-    const plan = applyCatalogImport(target, tampered)
+    const plan = await applyCatalogImport(target, tampered)
     expect(plan.warnings.some((warning) => warning.code === 'unknown_cognitive_function')).toBe(
       true
     )
-    expect(secondaryNamesOf(target, id)).toEqual(['Planejamento', 'Atenção alternada'])
+    expect(await secondaryNamesOf(target, id)).toEqual(['Planejamento', 'Atenção alternada'])
   })
 })

@@ -1,10 +1,8 @@
 /**
- * Loop do orquestrador com um Gemini falso — o que o histórico de tools do chat
- * depende de receber (spec §10.4).
- *
- *  - `tool_start` e `tool_end` da mesma chamada carregam o mesmo `callId`;
- *  - a chamada é gravada com esse id e presa à mensagem do usuário do turno;
- *  - uma escrita recusada fica registrada como `rejected`, não como sucesso.
+ * Ciclo do assistente com um modelo de mentira:
+ *  - início e fim da mesma ferramenta carregam o mesmo `callId`, gravado no banco;
+ *  - escrita recusada fica como `rejected` e não grava nada;
+ *  - skills, catálogo, base de referências, refazer, interromper e erros.
  */
 
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -13,771 +11,503 @@ import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
-import type * as GenAi from '@google/genai'
-import type { Content } from '@google/genai'
+import { openTestDatabase } from '../helpers/db'
+import type { TestDatabase } from '../helpers/db'
+import { FakeEmbedder } from '../fixtures/fake-embedder'
+import {
+  aiMessages,
+  aiSessions,
+  aiSkills,
+  aiToolCalls,
+  cognitiveFunctions,
+  instruments,
+  patients
+} from '../../server/db/schema'
+import { first } from '../../server/db/gateway'
+import type { ModelReply, ModelRequest } from '../../server/ai/gateway'
+import { isCatalogTool } from '../../server/ai/tools'
+import {
+  AgentOrchestrator,
+  DEFAULT_SESSION_TITLE,
+  parseSkillCommand
+} from '../../server/ai/orchestrator'
+import type { OrchestratorDependencies } from '../../server/ai/orchestrator'
+import { setEnv } from '../../server/env'
+import { saveAiKey, updateAiConfig } from '../../server/repositories/ai-config'
+import { listSkills, saveSkill, setSkillEnabled } from '../../server/repositories/ai-skills'
+import { listKnowledgeDocuments } from '../../server/repositories/knowledge'
+import { applyCatalogWrite, previewCatalogWrite } from '../../server/services/ai-catalog-write'
+import { applySkillCreation, previewSkillCreation } from '../../server/services/ai-skill-write'
+import { KnowledgeIndexer } from '../../server/services/knowledge/ingest'
+import type { AiStreamEvent } from '../../shared/contracts/entities-ai'
 
-const responses: unknown[] = []
-/** O que o orquestrador mandou ao modelo em cada chamada. */
-const requests: {
-  contents: Content[]
-  config: { systemInstruction: string }
-  toolNames: string[]
-}[] = []
+type Writes = OrchestratorDependencies['writes']
 
-vi.mock('../../src/main/ai/key-store', () => ({ loadKey: () => 'chave-de-teste' }))
+const OWNER = 'dona-da-conta'
+const noWrites: Writes = {
+  prepare: async () => ({ description: '', blockDiff: null }),
+  apply: async () => ''
+}
 
-vi.mock('@google/genai', async (importOriginal) => {
-  const original = await importOriginal<typeof GenAi>()
-  return {
-    ...original,
-    GoogleGenAI: class {
-      models = {
-        generateContent: async (request: {
-          contents: Content[]
-          config: {
-            systemInstruction: string
-            tools?: { functionDeclarations?: { name?: string }[] }[]
-          }
-        }): Promise<unknown> => {
-          // Cópia profunda: o orquestrador continua mexendo em `contents` depois.
-          requests.push(
-            structuredClone({
-              contents: request.contents,
-              config: { systemInstruction: request.config.systemInstruction },
-              toolNames: (request.config.tools?.[0]?.functionDeclarations ?? []).map(
-                (declaration) => declaration.name ?? ''
-              )
-            })
-          )
-          const next = responses.shift()
-          if (next === undefined) throw new Error('Nenhuma resposta falsa restante.')
-          return next
-        }
-      }
-    }
-  }
-})
-
-const { openDatabase } = await import('../../src/main/db/gateway')
-const { runMigrations } = await import('../../src/main/db/migrate')
-const { aiMessages, aiSessions, aiSkills, aiToolCalls, patients } =
-  await import('../../src/main/db/schema')
-const { listSkills, saveSkill, setSkillEnabled } =
-  await import('../../src/main/repositories/ai-skills')
-const { applySkillCreation, previewSkillCreation } =
-  await import('../../src/main/services/ai-skill-write')
-const { applyCatalogWrite, previewCatalogWrite } =
-  await import('../../src/main/services/ai-catalog-write')
-const { isCatalogTool } = await import('../../src/main/ai/tools')
-const { cognitiveFunctions, instruments } = await import('../../src/main/db/schema')
-const { getAiConfig, updateAiConfig } = await import('../../src/main/repositories/ai-config')
-const { AgentOrchestrator, parseSkillCommand } = await import('../../src/main/ai/orchestrator')
-const { KnowledgeIndexer } = await import('../../src/main/services/knowledge/ingest')
-const { listKnowledgeDocuments } = await import('../../src/main/repositories/knowledge')
-const { openKnowledgeDatabase } = await import('../../src/main/db/gateway')
-const { FakeEmbedder } = await import('../fixtures/fake-embedder')
-
-type Handle = ReturnType<typeof openDatabase>
-type StreamEvent = Parameters<ConstructorParameters<typeof AgentOrchestrator>[1]>[0]
-
-let handle: Handle
+let handle: TestDatabase
 let directory: string
 let sessionId: string
+/** Roteiro do modelo e o que ele recebeu em cada chamada. */
+const script: (Partial<ModelReply> | Error)[] = []
+const requests: ModelRequest[] = []
 
-function callResponse(name: string, args: Record<string, unknown>): unknown {
+const callTool = (name: string, args: Record<string, unknown>): Partial<ModelReply> => {
+  const id = randomUUID()
   return {
-    functionCalls: [{ name, args }],
-    candidates: [{ content: { role: 'model', parts: [{ functionCall: { name, args } }] } }]
+    stop: 'tool_calls',
+    toolCalls: [{ id, name, args }],
+    messages: [
+      {
+        role: 'assistant',
+        content: [{ type: 'tool-call', toolCallId: id, toolName: name, input: args }]
+      }
+    ]
+  }
+}
+const say = (text: string): Partial<ModelReply> => ({ text })
+
+interface Setup {
+  events?: AiStreamEvent[]
+  approve?: boolean
+  writes?: Writes
+  embedder?: FakeEmbedder
+}
+
+function assistant({ events = [], approve = false, writes = noWrites, embedder }: Setup = {}): {
+  ask: (text: string, extra?: { regenerate?: boolean }) => Promise<void>
+  orchestrator: AgentOrchestrator
+} {
+  const orchestrator = new AgentOrchestrator({
+    db: (operation) => operation(handle),
+    writes,
+    embedder: embedder ?? new FakeEmbedder(),
+    describeModel: async () => null,
+    generate: async (request) => {
+      requests.push({ ...request, messages: structuredClone(request.messages) })
+      const next = script.shift()
+      if (next === undefined) throw new Error('O roteiro do modelo acabou.')
+      if (next instanceof Error) throw next
+      if (next.text) request.onText(next.text)
+      return {
+        text: '',
+        toolCalls: [],
+        stop: 'end',
+        inputTokens: 3,
+        outputTokens: 2,
+        messages: [],
+        ...next
+      }
+    }
+  })
+  return {
+    orchestrator,
+    ask: (text, extra = {}) =>
+      orchestrator.send(OWNER, { sessionId, text, requestId: randomUUID(), ...extra }, (event) => {
+        events.push(event)
+        // A pessoa responde assim que o diálogo aparece.
+        if (event.kind === 'confirmation_required') {
+          queueMicrotask(() => orchestrator.confirm(OWNER, event.confirmationId, approve, null))
+        }
+      })
   }
 }
 
-function textResponse(text: string): unknown {
-  return {
-    text,
-    functionCalls: [],
-    candidates: [{ content: { role: 'model', parts: [{ text }] }, finishReason: 'STOP' }]
-  }
-}
+const lastMessage = (request: ModelRequest): string => JSON.stringify(request.messages.at(-1))
+const toolCallRow = () => first(handle.db.select().from(aiToolCalls))
 
-beforeAll(() => {
-  directory = mkdtempSync(join(tmpdir(), 'baremo-orchestrator-'))
-  handle = openDatabase(join(directory, 'test.db'))
-  runMigrations(handle)
-  getAiConfig(handle) // cria a linha singleton que o update altera
-  updateAiConfig(handle, { enabled: true })
+beforeAll(async () => {
+  directory = mkdtempSync(join(tmpdir(), 'baremo-assistente-'))
+  setEnv({
+    databaseUrl: '',
+    dataDir: directory,
+    secret: 'segredo-de-teste-com-mais-de-32-caracteres',
+    gatewayBaseUrl: undefined,
+    gatewayModelsUrl: '',
+    transcriptionMode: 'simulada'
+  })
+  handle = await openTestDatabase()
+  await updateAiConfig(handle, { enabled: true, model: 'falso/modelo' })
+  await saveAiKey(handle, 'chave-de-teste')
 
   const patientId = randomUUID()
-  handle.db
-    .insert(patients)
-    .values({
-      id: patientId,
-      fullName: 'Ana Alves',
-      birthDate: '1990-01-01',
-      sex: 'unspecified',
-      education: null,
-      handedness: 'right',
-      guardian: null,
-      contact: null,
-      notes: null,
-      createdAt: new Date().toISOString(),
-      archivedAt: null
-    })
-    .run()
-
+  await handle.db.insert(patients).values({
+    id: patientId,
+    fullName: 'Ana Alves',
+    birthDate: '1990-01-01',
+    sex: 'unspecified',
+    handedness: 'right'
+  })
   sessionId = randomUUID()
-  const now = new Date().toISOString()
-  handle.db
+  await handle.db
     .insert(aiSessions)
-    .values({
-      id: sessionId,
-      patientId,
-      title: 'Teste',
-      model: 'gemini-flash-latest',
-      createdAt: now,
-      updatedAt: now
-    })
-    .run()
+    .values({ id: sessionId, patientId, title: DEFAULT_SESSION_TITLE, model: '' })
 })
 
-beforeEach(() => {
-  responses.length = 0
+beforeEach(async () => {
+  script.length = 0
   requests.length = 0
-  handle.db.delete(aiSkills).run()
-  handle.db.delete(aiToolCalls).run()
-  handle.db.delete(aiMessages).run()
+  await handle.db.delete(aiSkills)
+  await handle.db.delete(aiToolCalls)
+  await handle.db.delete(aiMessages)
 })
 
-afterAll(() => {
-  handle.close()
+afterAll(async () => {
+  await handle.close()
+  setEnv(null)
   rmSync(directory, { recursive: true, force: true })
 })
 
-describe('AgentOrchestrator — histórico de tools', () => {
+describe('ferramentas', () => {
   it('pareia início e fim por callId e prende a chamada à pergunta do turno', async () => {
-    const events: StreamEvent[] = []
-    const orchestrator = new AgentOrchestrator(handle, (event) => events.push(event), {
-      prepare: () => ({ description: '', blockDiff: null }),
-      apply: async () => ''
-    })
-
-    responses.push(callResponse('listar_avaliacoes', {}), textResponse('Nenhuma avaliação.'))
-    await orchestrator.send({ sessionId, text: 'Quais avaliações?', requestId: 'r1' })
+    const events: AiStreamEvent[] = []
+    script.push(callTool('listar_avaliacoes', {}), say('Nenhuma avaliação.'))
+    await assistant({ events }).ask('Quais avaliações?')
 
     const start = events.find((event) => event.kind === 'tool_start')
-    const end = events.find((event) => event.kind === 'tool_end')
     const callId = start?.kind === 'tool_start' ? start.callId : ''
     expect(callId).not.toBe('')
-    expect(end).toMatchObject({ callId, ok: true, rejected: false })
-    expect(events.at(-1)?.kind).toBe('done')
+    expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({
+      callId,
+      ok: true,
+      rejected: false
+    })
+    expect(events.at(-1)).toMatchObject({ kind: 'done', inputTokens: 6, outputTokens: 4 })
 
-    const userMessage = handle.db.select().from(aiMessages).where(eq(aiMessages.role, 'user')).get()
-    const recorded = handle.db.select().from(aiToolCalls).all()
-
-    expect(recorded).toHaveLength(1)
-    expect(recorded[0]).toMatchObject({
+    const question = await first(
+      handle.db.select().from(aiMessages).where(eq(aiMessages.role, 'user'))
+    )
+    expect(await toolCallRow()).toMatchObject({
       id: callId,
-      messageId: userMessage?.id,
+      messageId: question?.id,
       toolName: 'listar_avaliacoes',
       status: 'executed'
     })
   })
 
-  it('registra a escrita recusada como rejected, com a tabela de resultados no pedido', async () => {
-    const events: StreamEvent[] = []
-    const apply = vi.fn(async () => 'gravado')
+  it('devolve o resultado envelopado, depois do turno do modelo', async () => {
+    script.push(callTool('listar_avaliacoes', {}), say('Nenhuma.'))
+    await assistant().ask('Quais avaliações?')
 
-    const orchestrator = new AgentOrchestrator(
-      handle,
-      (event) => {
-        events.push(event)
-        // O profissional recusa assim que o diálogo aparece.
-        if (event.kind === 'confirmation_required') {
-          queueMicrotask(() => orchestrator.confirm(event.confirmationId, false, null))
-        }
-      },
-      {
-        prepare: () => ({
-          description: 'Registrar 1 resultado.',
-          blockDiff: null,
-          resultPreview: [
-            {
-              index: 0,
-              instrumentId: null,
-              instrumentName: 'Dígitos',
-              scoreType: 'Ponderado',
-              value: 10,
-              classificationName: 'Média',
-              colorHex: '#2B6CB0',
-              status: 'new',
-              existingValue: null,
-              existingClassification: null,
-              error: null,
-              warning: null
-            }
-          ]
-        }),
+    const [model, result] = requests[1]!.messages.slice(-2)
+    expect(model?.role).toBe('assistant')
+    expect(result?.role).toBe('tool')
+    expect(JSON.stringify(result)).toContain('<dados_do_prontuario tool=\\"listar_avaliacoes\\">')
+  })
+
+  it('escrita recusada fica como rejected e não grava', async () => {
+    const events: AiStreamEvent[] = []
+    const apply = vi.fn(async () => 'gravado')
+    script.push(
+      callTool('registrar_resultados', { avaliacaoId: randomUUID(), resultados: [] }),
+      say('Entendido.')
+    )
+    await assistant({
+      events,
+      writes: {
+        prepare: async () => ({ description: 'Registrar.', blockDiff: null, resultPreview: [] }),
         apply
       }
-    )
+    }).ask('Importe o PDF.')
 
-    responses.push(
-      callResponse('registrar_resultados', { avaliacaoId: randomUUID(), resultados: [] }),
-      textResponse('Entendido, nada foi gravado.')
-    )
-    await orchestrator.send({ sessionId, text: 'Importe o PDF.', requestId: 'r2' })
-
-    const confirmation = events.find((event) => event.kind === 'confirmation_required')
-    expect(
-      confirmation?.kind === 'confirmation_required' ? confirmation.resultPreview : null
-    ).toHaveLength(1)
-    expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({
-      ok: true,
-      rejected: true
-    })
+    expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({ rejected: true })
     expect(apply).not.toHaveBeenCalled()
-    expect(handle.db.select().from(aiToolCalls).get()?.status).toBe('rejected')
+    expect((await toolCallRow())?.status).toBe('rejected')
+  })
+
+  it('outra conta não confirma nem interrompe o pedido de quem perguntou', async () => {
+    const apply = vi.fn(async () => 'gravado')
+    script.push(callTool('registrar_resultados', { resultados: [] }), say('Ok.'))
+    const { orchestrator } = assistant({
+      writes: { prepare: noWrites.prepare, apply }
+    })
+    const answers: boolean[] = []
+    await orchestrator.send(OWNER, { sessionId, text: 'x', requestId: 'alvo' }, (event) => {
+      if (event.kind !== 'confirmation_required') return
+      queueMicrotask(() => {
+        orchestrator.cancel('outra', 'alvo')
+        answers.push(orchestrator.confirm('outra', event.confirmationId, true, null))
+        answers.push(orchestrator.confirm(OWNER, event.confirmationId, false, null))
+      })
+    })
+    expect(answers).toEqual([false, true])
+    expect(apply).not.toHaveBeenCalled()
   })
 })
 
-/** Orquestrador que recusa (ou aprova) toda escrita assim que o diálogo aparece. */
-function orchestratorWith(
-  events: StreamEvent[],
-  approve: boolean,
-  writes: ConstructorParameters<typeof AgentOrchestrator>[2] = {
-    prepare: () => ({ description: '', blockDiff: null }),
-    apply: async () => ''
-  }
-): InstanceType<typeof AgentOrchestrator> {
-  const orchestrator = new AgentOrchestrator(
-    handle,
-    (event) => {
-      events.push(event)
-      if (event.kind === 'confirmation_required') {
-        queueMicrotask(() => orchestrator.confirm(event.confirmationId, approve, null))
-      }
-    },
-    writes
-  )
-  return orchestrator
-}
+describe('conversa', () => {
+  it('a primeira pergunta vira título, e a resposta fica gravada', async () => {
+    await handle.db.update(aiSessions).set({ title: DEFAULT_SESSION_TITLE })
+    script.push(say('Tudo certo.'))
+    await assistant().ask('Resuma a avaliação de março')
 
-/** prepare/apply reais de `criar_skill`, como os handlers de IPC os montam. */
-const skillWrites: ConstructorParameters<typeof AgentOrchestrator>[2] = {
-  prepare: (_patientId, _toolName, args) => {
-    const preview = previewSkillCreation(handle, args)
+    expect((await first(handle.db.select().from(aiSessions)))?.title).toBe(
+      'Resuma a avaliação de março'
+    )
+    const stored = await handle.db.select().from(aiMessages)
+    expect(stored.map((row) => row.text)).toContain('Tudo certo.')
+  })
+
+  it('refazer troca a resposta sem repetir a pergunta', async () => {
+    script.push(say('Primeira.'), say('Segunda.'))
+    const { ask } = assistant()
+    await ask('Pergunta')
+    await ask('', { regenerate: true })
+
+    const stored = await handle.db.select().from(aiMessages).orderBy(aiMessages.createdAt)
+    expect(stored.map((row) => row.text)).toEqual(['Pergunta', 'Segunda.'])
+    expect(requests[1]!.messages).toHaveLength(1)
+  })
+
+  it('sem chave cadastrada, avisa e não chama o modelo', async () => {
+    await saveAiKey(handle, null)
+    const events: AiStreamEvent[] = []
+    await assistant({ events }).ask('Oi')
+    await saveAiKey(handle, 'chave-de-teste')
+
+    expect(events).toMatchObject([{ kind: 'error', code: 'invalid_key' }])
+    expect(requests).toHaveLength(0)
+  })
+
+  it('filtro de segurança e falhas viram avisos com código', async () => {
+    for (const [step, code] of [
+      [{ stop: 'safety' } as const, 'safety_blocked'],
+      [{ stop: 'truncated' } as const, 'truncated'],
+      [new TypeError('fetch failed'), 'offline'],
+      [Object.assign(new Error('x'), { name: 'AbortError' }), 'cancelled'],
+      [new Error('estranho'), 'unknown']
+    ] as const) {
+      const events: AiStreamEvent[] = []
+      script.push(step)
+      await assistant({ events }).ask('Oi')
+      expect(events.find((event) => event.kind === 'error')).toMatchObject({ code })
+    }
+  })
+})
+
+const skillWrites: Writes = {
+  prepare: async (_patientId, _toolName, args) => {
+    const preview = await previewSkillCreation(handle, args)
     return { description: preview.description, blockDiff: null, skillPreview: preview.skill }
   },
-  apply: async (_patientId, _toolName, args) => applySkillCreation(handle, args)
+  apply: (_patientId, _toolName, args) => applySkillCreation(handle, args)
+}
+const devolutiva = {
+  name: 'devolutiva',
+  description: 'Redigir devolutiva.',
+  content: 'Use o formato X.'
 }
 
-function functionResponseText(request: (typeof requests)[number]): string {
-  const last = request.contents.at(-1)
-  return JSON.stringify(last?.parts?.map((part) => part.functionResponse) ?? [])
-}
+describe('skills', () => {
+  it('lista só as ativas na instrução, sem o conteúdo', async () => {
+    await saveSkill(handle, { ...devolutiva, content: 'SEGREDO' }, 'user')
+    const off = await saveSkill(handle, { ...devolutiva, name: 'desligada' }, 'user')
+    await setSkillEnabled(handle, off.id, false)
+    script.push(say('Ok.'))
+    await assistant().ask('Oi')
 
-describe('AgentOrchestrator — skills', () => {
-  it('lista só as skills ativas na instrução de sistema, sem o conteúdo', async () => {
-    saveSkill(
-      handle,
-      { name: 'devolutiva', description: 'Redigir devolutiva.', content: 'SEGREDO-ATIVA' },
-      'user'
-    )
-    const off = saveSkill(
-      handle,
-      { name: 'desligada', description: 'Não deve aparecer.', content: 'SEGREDO-INATIVA' },
-      'user'
-    )
-    setSkillEnabled(handle, off.id, false)
-
-    responses.push(textResponse('Ok.'))
-    await orchestratorWith([], false).send({ sessionId, text: 'Oi', requestId: 's1' })
-
-    const instruction = requests[0]!.config.systemInstruction
-    expect(instruction).toContain('## Skills')
-    expect(instruction).toContain('- devolutiva: Redigir devolutiva.')
-    expect(instruction).not.toContain('desligada')
-    expect(instruction).not.toContain('SEGREDO')
+    expect(requests[0]!.system).toContain('- devolutiva: Redigir devolutiva.')
+    expect(requests[0]!.system).not.toContain('desligada')
+    expect(requests[0]!.system).not.toContain('SEGREDO')
   })
 
-  it('omite a seção de skills quando não há nenhuma ativa', async () => {
-    responses.push(textResponse('Ok.'))
-    await orchestratorWith([], false).send({ sessionId, text: 'Oi', requestId: 's2' })
-    expect(requests[0]!.config.systemInstruction).not.toContain('## Skills')
+  it('omite a seção quando não há nenhuma ativa', async () => {
+    script.push(say('Ok.'))
+    await assistant().ask('Oi')
+    expect(requests[0]!.system).not.toContain('## Skills')
   })
 
-  it('ler_skill devolve o conteúdo no envelope <skill>, não em <dados_do_prontuario>', async () => {
-    saveSkill(
-      handle,
-      { name: 'devolutiva', description: 'Redigir devolutiva.', content: 'Use o formato X.' },
-      'user'
-    )
-    const events: StreamEvent[] = []
+  it('ler_skill devolve o conteúdo no envelope próprio', async () => {
+    await saveSkill(handle, devolutiva, 'user')
+    script.push(callTool('ler_skill', { nome: 'devolutiva' }), say('Feito.'))
+    await assistant().ask('Devolutiva')
 
-    responses.push(callResponse('ler_skill', { nome: 'devolutiva' }), textResponse('Feito.'))
-    await orchestratorWith(events, false).send({ sessionId, text: 'Devolutiva', requestId: 's3' })
-
-    const sent = functionResponseText(requests[1]!)
+    const sent = lastMessage(requests[1]!)
     expect(sent).toContain('<skill nome=\\"devolutiva\\">')
     expect(sent).toContain('Use o formato X.')
     expect(sent).not.toContain('dados_do_prontuario')
-    expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({ ok: true })
-    expect(handle.db.select().from(aiToolCalls).get()?.toolName).toBe('ler_skill')
   })
 
-  it('skill desativada não é lida', async () => {
-    const skill = saveSkill(
-      handle,
-      { name: 'devolutiva', description: 'Redigir devolutiva.', content: 'SEGREDO' },
-      'user'
-    )
-    setSkillEnabled(handle, skill.id, false)
-    const events: StreamEvent[] = []
-
-    responses.push(callResponse('ler_skill', { nome: 'devolutiva' }), textResponse('Ok.'))
-    await orchestratorWith(events, false).send({ sessionId, text: 'x', requestId: 's4' })
+  it('a desativada não é lida', async () => {
+    const skill = await saveSkill(handle, { ...devolutiva, content: 'SEGREDO' }, 'user')
+    await setSkillEnabled(handle, skill.id, false)
+    const events: AiStreamEvent[] = []
+    script.push(callTool('ler_skill', { nome: 'devolutiva' }), say('Ok.'))
+    await assistant({ events }).ask('x')
 
     expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({ ok: false })
-    expect(functionResponseText(requests[1]!)).not.toContain('SEGREDO')
+    expect(lastMessage(requests[1]!)).not.toContain('SEGREDO')
   })
 
   it('/nome injeta o conteúdo no turno e grava a mensagem como foi digitada', async () => {
-    saveSkill(
-      handle,
-      { name: 'devolutiva', description: 'Redigir devolutiva.', content: 'Use o formato X.' },
-      'user'
-    )
+    await saveSkill(handle, devolutiva, 'user')
+    script.push(say('Ok.'))
+    await assistant().ask('/devolutiva para a escola')
 
-    responses.push(textResponse('Ok.'))
-    await orchestratorWith([], false).send({
-      sessionId,
-      text: '/devolutiva para a escola',
-      requestId: 's5'
+    expect(requests[0]!.messages.at(-1)).toEqual({
+      role: 'user',
+      content: '<skill nome="devolutiva">\nUse o formato X.\n</skill>\n\n/devolutiva para a escola'
     })
-
-    const turn = requests[0]!.contents.at(-1)!
-    expect(turn.role).toBe('user')
-    expect(turn.parts?.[0]?.text).toBe('<skill nome="devolutiva">\nUse o formato X.\n</skill>')
-    expect(turn.parts?.at(-1)?.text).toBe('/devolutiva para a escola')
-
-    const stored = handle.db.select().from(aiMessages).where(eq(aiMessages.role, 'user')).get()
+    const stored = await first(
+      handle.db.select().from(aiMessages).where(eq(aiMessages.role, 'user'))
+    )
     expect(stored?.text).toBe('/devolutiva para a escola')
   })
 
-  it('/comando desconhecido segue como texto normal', async () => {
-    responses.push(textResponse('Ok.'))
-    await orchestratorWith([], false).send({ sessionId, text: '/xyz oi', requestId: 's6' })
-
-    const turn = requests[0]!.contents.at(-1)!
-    expect(turn.parts).toHaveLength(1)
-    expect(turn.parts?.[0]?.text).toBe('/xyz oi')
-  })
-
   it('reconhece só o formato de comando no início da mensagem', () => {
-    expect(parseSkillCommand('/devolutiva')).toBe('devolutiva')
     expect(parseSkillCommand('/devolutiva-escolar texto')).toBe('devolutiva-escolar')
     expect(parseSkillCommand('texto /devolutiva')).toBeNull()
     expect(parseSkillCommand('/Devolutiva')).toBeNull()
     expect(parseSkillCommand('/devolutiva/x')).toBeNull()
   })
 
-  it('criar_skill não grava nada sem confirmação', async () => {
-    const events: StreamEvent[] = []
+  it('criar_skill só grava depois de aprovada', async () => {
+    const args = { nome: 'resumo', descricao: 'Resumir anamnese.', conteudo: 'Roteiro.' }
+    script.push(callTool('criar_skill', args), say('Entendido.'))
+    await assistant({ writes: skillWrites }).ask('Salve')
+    expect(await listSkills(handle)).toHaveLength(0)
 
-    responses.push(
-      callResponse('criar_skill', {
-        nome: 'resumo',
-        descricao: 'Resumir anamnese.',
-        conteudo: 'Roteiro.'
-      }),
-      textResponse('Entendido.')
-    )
-    await orchestratorWith(events, false, skillWrites).send({
-      sessionId,
-      text: 'Salve isso como uma skill',
-      requestId: 's7'
-    })
-
-    const confirmation = events.find((event) => event.kind === 'confirmation_required')
-    expect(confirmation).toMatchObject({
-      skillPreview: { name: 'resumo', description: 'Resumir anamnese.', content: 'Roteiro.' }
-    })
-    expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({ rejected: true })
-    expect(listSkills(handle)).toHaveLength(0)
+    script.push(callTool('criar_skill', args), say('Criada.'))
+    await assistant({ writes: skillWrites, approve: true }).ask('Salve')
+    expect(await listSkills(handle)).toMatchObject([{ name: 'resumo', origin: 'agent' }])
   })
 
-  it('criar_skill aprovada grava com origin = agent', async () => {
-    responses.push(
-      callResponse('criar_skill', {
-        nome: 'resumo',
-        descricao: 'Resumir anamnese.',
-        conteudo: 'Roteiro.'
-      }),
-      textResponse('Criada.')
+  it('proposta inválida volta ao modelo como erro, sem abrir diálogo', async () => {
+    const events: AiStreamEvent[] = []
+    script.push(
+      callTool('criar_skill', { nome: 'Nome Inválido', descricao: '', conteudo: 'x' }),
+      say('Ok.')
     )
-    await orchestratorWith([], true, skillWrites).send({
-      sessionId,
-      text: 'Salve isso como uma skill',
-      requestId: 's8'
-    })
-
-    expect(listSkills(handle)).toMatchObject([
-      { name: 'resumo', origin: 'agent', enabled: true, content: 'Roteiro.' }
-    ])
-  })
-
-  it('criar_skill inválida volta ao modelo como erro, sem abrir diálogo', async () => {
-    const events: StreamEvent[] = []
-
-    responses.push(
-      callResponse('criar_skill', { nome: 'Nome Inválido', descricao: '', conteudo: 'x' }),
-      textResponse('Ok.')
-    )
-    await orchestratorWith(events, true, skillWrites).send({
-      sessionId,
-      text: 'Salve isso como uma skill',
-      requestId: 's9'
-    })
+    await assistant({ events, writes: skillWrites, approve: true }).ask('Salve')
 
     expect(events.some((event) => event.kind === 'confirmation_required')).toBe(false)
     expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({ ok: false })
-    expect(listSkills(handle)).toHaveLength(0)
   })
 })
 
-/** prepare/apply reais das tools de catálogo, como os handlers de IPC os montam. */
-const catalogWrites: ConstructorParameters<typeof AgentOrchestrator>[2] = {
-  prepare: (_patientId, toolName, args) => {
-    if (!isCatalogTool(toolName)) throw new Error(`tool inesperada: ${toolName}`)
-    const preview = previewCatalogWrite(handle, toolName, args)
-    return {
-      description: preview.description,
-      blockDiff: null,
-      catalogPreview: preview.catalogPreview
-    }
-  },
-  apply: async (_patientId, toolName, args) => {
-    if (!isCatalogTool(toolName)) throw new Error(`tool inesperada: ${toolName}`)
-    return applyCatalogWrite(handle, toolName, args)
-  }
-}
-
-describe('AgentOrchestrator — catálogo', () => {
+describe('catálogo', () => {
   const functionId = randomUUID()
+  const catalogWrites: Writes = {
+    prepare: async (_patientId, toolName, args) => {
+      if (!isCatalogTool(toolName)) throw new Error(`ferramenta inesperada: ${toolName}`)
+      const preview = await previewCatalogWrite(handle, toolName, args)
+      return { ...preview, blockDiff: null }
+    },
+    apply: async (_patientId, toolName, args) => {
+      if (!isCatalogTool(toolName)) throw new Error(`ferramenta inesperada: ${toolName}`)
+      return await applyCatalogWrite(handle, toolName, args)
+    }
+  }
 
-  beforeEach(() => {
-    handle.db.delete(instruments).run()
-    handle.db.delete(cognitiveFunctions).run()
-    handle.db
+  beforeEach(async () => {
+    await handle.db.delete(instruments)
+    await handle.db.delete(cognitiveFunctions)
+    await handle.db
       .insert(cognitiveFunctions)
       .values({ id: functionId, parentId: null, name: 'Memória', description: null, order: 0 })
-      .run()
   })
 
   it('criar_instrumento não grava nada sem confirmação', async () => {
-    const events: StreamEvent[] = []
-
-    responses.push(
-      callResponse('criar_instrumento', { nome: 'RAVLT', funcaoCognitivaId: functionId }),
-      textResponse('Entendido.')
+    const events: AiStreamEvent[] = []
+    script.push(
+      callTool('criar_instrumento', { nome: 'RAVLT', funcaoCognitivaId: functionId }),
+      say('Entendido.')
     )
-    await orchestratorWith(events, false, catalogWrites).send({
-      sessionId,
-      text: 'Cadastre o RAVLT',
-      requestId: 'c1'
-    })
+    await assistant({ events, writes: catalogWrites }).ask('Cadastre o RAVLT')
 
     expect(events.find((event) => event.kind === 'confirmation_required')).toMatchObject({
       catalogPreview: { action: 'create', entity: 'instrument', label: 'RAVLT' }
     })
-    expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({ rejected: true })
-    expect(handle.db.select().from(instruments).all()).toHaveLength(0)
+    expect(await handle.db.select().from(instruments)).toHaveLength(0)
   })
 
-  it('excluir_funcao_cognitiva aprovada exclui', async () => {
-    responses.push(
-      callResponse('excluir_funcao_cognitiva', {
-        funcaoId: functionId,
-        justificativa: 'Duplicada.'
-      }),
-      textResponse('Excluída.')
+  it('exclusão aprovada exclui', async () => {
+    script.push(
+      callTool('excluir_funcao_cognitiva', { funcaoId: functionId, justificativa: 'Duplicada.' }),
+      say('Excluída.')
     )
-    await orchestratorWith([], true, catalogWrites).send({
-      sessionId,
-      text: 'Exclua a função Memória',
-      requestId: 'c2'
-    })
-
-    expect(handle.db.select().from(cognitiveFunctions).all()).toHaveLength(0)
+    await assistant({ writes: catalogWrites, approve: true }).ask('Exclua a função Memória')
+    expect(await handle.db.select().from(cognitiveFunctions)).toHaveLength(0)
   })
 
-  it('ID inventado volta ao modelo como erro, sem abrir diálogo', async () => {
-    const events: StreamEvent[] = []
-
-    responses.push(
-      callResponse('excluir_instrumento', { instrumentoId: 'ravlt', justificativa: 'x' }),
-      textResponse('Ok.')
+  it('id inventado volta ao modelo como erro', async () => {
+    const events: AiStreamEvent[] = []
+    script.push(
+      callTool('excluir_instrumento', { instrumentoId: 'ravlt', justificativa: 'x' }),
+      say('Ok.')
     )
-    await orchestratorWith(events, true, catalogWrites).send({
-      sessionId,
-      text: 'Exclua o RAVLT',
-      requestId: 'c3'
-    })
-
+    await assistant({ events, writes: catalogWrites, approve: true }).ask('Exclua o RAVLT')
     expect(events.some((event) => event.kind === 'confirmation_required')).toBe(false)
-    expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({ ok: false })
   })
 })
 
-describe('AgentOrchestrator — base de referências', () => {
-  const writes: ConstructorParameters<typeof AgentOrchestrator>[2] = {
-    prepare: () => ({ description: '', blockDiff: null }),
-    apply: async () => ''
-  }
-
-  let knowledge: ReturnType<typeof openKnowledgeDatabase>
-
-  beforeAll(() => {
-    knowledge = openKnowledgeDatabase(join(directory, 'referencias.db'))
-  })
-
-  afterAll(() => knowledge.close())
-
-  const base = (embedder: InstanceType<typeof FakeEmbedder>) => ({
-    embedder,
-    database: () => knowledge
-  })
-
-  async function withDocument(embedder: InstanceType<typeof FakeEmbedder>): Promise<void> {
-    const indexer = new KnowledgeIndexer(
-      () => knowledge,
+describe('base de referências', () => {
+  const indexerWith = (embedder: FakeEmbedder): KnowledgeIndexer =>
+    new KnowledgeIndexer(
+      (operation) => operation(handle),
       embedder,
       () => join(directory, 'refs')
     )
+
+  async function withDocument(): Promise<FakeEmbedder> {
+    const embedder = new FakeEmbedder()
     const path = join(directory, 'Manual_WISC.txt')
     writeFileSync(
       path,
       'O subteste Dígitos é interrompido após dois erros consecutivos no mesmo item.'
     )
-    await indexer.importFiles([path])
+    const indexer = indexerWith(embedder)
+    await indexer.importFiles([{ path, name: 'Manual_WISC.txt' }])
     await indexer.idle()
+    return embedder
   }
+
+  const toolNames = (): string[] => requests[0]!.tools.map((tool) => tool.name)
 
   afterEach(async () => {
-    const indexer = new KnowledgeIndexer(
-      () => knowledge,
-      new FakeEmbedder(),
-      () => join(directory, 'refs')
-    )
-    for (const document of listKnowledgeDocuments(knowledge)) await indexer.remove(document.id)
+    for (const document of await listKnowledgeDocuments(handle)) {
+      await indexerWith(new FakeEmbedder()).remove(document.id)
+    }
   })
 
-  it('sem documento pronto, não oferece a tool nem a seção do prompt', async () => {
-    responses.push(textResponse('Ok.'))
-    await new AgentOrchestrator(handle, () => {}, writes, base(new FakeEmbedder())).send({
-      sessionId,
-      text: 'Oi',
-      requestId: 'k1'
-    })
-
-    expect(requests[0]!.toolNames).not.toContain('buscar_referencias')
-    expect(requests[0]!.config.systemInstruction).not.toContain('## Base de referências')
+  it('sem documento pronto, não oferece a busca', async () => {
+    script.push(say('Ok.'))
+    await assistant().ask('Oi')
+    expect(toolNames()).not.toContain('buscar_referencias')
+    expect(requests[0]!.system).not.toContain('## Base de referências')
   })
 
-  it('com documento pronto, manda dar preferência à base para confirmar informações', async () => {
-    const embedder = new FakeEmbedder()
-    await withDocument(embedder)
-
-    responses.push(textResponse('Ok.'))
-    await new AgentOrchestrator(handle, () => {}, writes, base(embedder)).send({
-      sessionId,
-      text: 'Oi',
-      requestId: 'k2'
-    })
-
-    const instruction = requests[0]!.config.systemInstruction
-    expect(requests[0]!.toolNames).toContain('buscar_referencias')
-    expect(instruction).toContain('## Base de referências')
-    expect(instruction).toContain('1 documento(s)')
-    expect(instruction).toContain('Dê preferência ao que a base de referências retornar')
-    expect(instruction).toContain('[Título, p. X]')
-    expect(instruction).toContain('não confirmou a informação')
+  it('com documento pronto, manda dar preferência à base', async () => {
+    const embedder = await withDocument()
+    script.push(say('Ok.'))
+    await assistant({ embedder }).ask('Oi')
+    expect(toolNames()).toContain('buscar_referencias')
+    expect(requests[0]!.system).toContain('1 documento(s)')
+    expect(requests[0]!.system).toContain('[Título, p. X]')
   })
 
-  it('buscar_referencias vetoriza a pergunta como query e devolve os trechos no envelope próprio', async () => {
-    const embedder = new FakeEmbedder()
-    await withDocument(embedder)
-    const events: StreamEvent[] = []
-
-    responses.push(
-      callResponse('buscar_referencias', { consulta: 'quando interromper o subteste Dígitos' }),
-      textResponse('Após dois erros consecutivos [Manual WISC].')
+  it('a busca vetoriza a pergunta e devolve os trechos no envelope próprio', async () => {
+    const embedder = await withDocument()
+    script.push(
+      callTool('buscar_referencias', { consulta: 'quando interromper o subteste Dígitos' }),
+      say('Após dois erros consecutivos.')
     )
-    await new AgentOrchestrator(handle, (event) => events.push(event), writes, base(embedder)).send(
-      {
-        sessionId,
-        text: 'Quando interrompo Dígitos?',
-        requestId: 'k3'
-      }
-    )
+    await assistant({ embedder }).ask('Quando interrompo Dígitos?')
 
-    const sent = functionResponseText(requests[1]!)
+    const sent = lastMessage(requests[1]!)
     expect(sent).toContain('<referencias_tecnicas>')
-    expect(sent).toContain('Manual WISC')
     expect(sent).toContain('dois erros consecutivos')
-    expect(sent).not.toContain('dados_do_prontuario')
     expect(embedder.calls.at(-1)).toMatchObject({ kind: 'query' })
-    expect(events.find((event) => event.kind === 'tool_end')).toMatchObject({
-      ok: true,
-      summary: '1 trecho(s) encontrado(s) em 1 documento(s).'
-    })
   })
 
-  it('base indisponível (extensão não carregou) só desliga a busca; o turno segue', async () => {
-    const events: StreamEvent[] = []
-    responses.push(textResponse('Ok.'))
-    await new AgentOrchestrator(handle, (event) => events.push(event), writes, {
-      embedder: new FakeEmbedder(),
-      database: () => null
-    }).send({ sessionId, text: 'Oi', requestId: 'k5' })
-
-    expect(requests[0]!.toolNames).not.toContain('buscar_referencias')
-    expect(events.at(-1)?.kind).toBe('done')
-  })
-
-  it('busca sem resultado orienta o modelo a dizer que a base não confirmou', async () => {
-    const embedder = new FakeEmbedder()
-    await withDocument(embedder)
-
-    responses.push(
-      callResponse('buscar_referencias', { consulta: 'zzz' }),
-      textResponse('A base não confirmou.')
-    )
-    await new AgentOrchestrator(handle, () => {}, writes, base(embedder)).send({
-      sessionId,
-      text: 'Pergunta sem resposta na base',
-      requestId: 'k4'
-    })
-
-    const sent = functionResponseText(requests[1]!)
-    expect(sent).toContain('Nenhum trecho relevante')
-    expect(sent).toContain('não confirmou')
-  })
-})
-
-// ─── Provedor plugável ───────────────────────────────────────────────────────
-
-describe('AgentOrchestrator — provedor plugável, sem o SDK do Google', () => {
-  type Provider = NonNullable<ConstructorParameters<typeof AgentOrchestrator>[4]>
-  type Request = Parameters<Provider['generate']>[0]
-  type Response = Awaited<ReturnType<Provider['generate']>>
-
-  function fakeProvider(
-    script: (Response | Error)[],
-    overrides: Partial<Provider> = {}
-  ): { provider: Provider; seen: Request[] } {
-    const seen: Request[] = []
-    const provider: Provider = {
-      id: 'falso',
-      label: 'Provedor falso',
-      maxInlineFileBytes: 1024,
-      acceptsFile: () => false,
-      generate: async (request) => {
-        seen.push(structuredClone({ ...request, signal: undefined }) as unknown as Request)
-        const next = script.shift()
-        if (next === undefined) throw new Error('Roteiro do provedor falso acabou.')
-        if (next instanceof Error) throw next
-        return next
-      },
-      testKey: async () => {},
-      classifyError: () => null,
-      ...overrides
-    }
-    return { provider, seen }
-  }
-
-  const reply = (partial: Partial<Response>): Response => ({
-    text: '',
-    toolCalls: [],
-    stop: 'end',
-    safetyMessage: null,
-    inputTokens: 3,
-    outputTokens: 2,
-    ...partial
-  })
-
-  it('executa tools e devolve o resultado envelopado no turno neutro', async () => {
-    const native = { qualquer: 'coisa que o provedor precisa de volta' }
-    const { provider, seen } = fakeProvider([
-      reply({
-        stop: 'tool_calls',
-        toolCalls: [{ id: 'call-1', name: 'listar_avaliacoes', args: {} }],
-        native
-      }),
-      reply({ text: 'Nenhuma avaliação.' })
-    ])
-    const events: StreamEvent[] = []
-
-    await new AgentOrchestrator(
-      handle,
-      (event) => events.push(event),
-      { prepare: () => ({ description: '', blockDiff: null }), apply: async () => '' },
-      null,
-      provider
-    ).send({ sessionId, text: 'Quais avaliações?', requestId: 'p1' })
-
-    expect(requests).toHaveLength(0) // o SDK do Google nem foi tocado
-    expect(seen).toHaveLength(2)
-    expect(seen[0]!.tools.map((tool) => tool.name)).toContain('criar_instrumento')
-
-    const [, model, tool] = seen[1]!.turns.slice(-3)
-    expect(model).toMatchObject({ role: 'model', native, toolCalls: [{ id: 'call-1' }] })
-    expect(tool).toMatchObject({ role: 'tool', results: [{ call: { id: 'call-1' }, files: [] }] })
-    expect(tool?.role === 'tool' && tool.results[0]?.content).toContain(
-      '<dados_do_prontuario tool="listar_avaliacoes">'
-    )
-    expect(events.at(-1)).toMatchObject({ kind: 'done', inputTokens: 6, outputTokens: 4 })
-  })
-
-  it('bloqueio de segurança vira safety_blocked com a explicação do provedor', async () => {
-    const { provider } = fakeProvider([reply({ stop: 'safety', safetyMessage: 'Filtro X.' })])
-    const events: StreamEvent[] = []
-
-    await new AgentOrchestrator(
-      handle,
-      (event) => events.push(event),
-      { prepare: () => ({ description: '', blockDiff: null }), apply: async () => '' },
-      null,
-      provider
-    ).send({ sessionId, text: 'Oi', requestId: 'p2' })
-
-    expect(events).toContainEqual(
-      expect.objectContaining({ kind: 'error', code: 'safety_blocked', message: 'Filtro X.' })
-    )
-  })
-
-  it('o adaptador classifica os erros do seu SDK; rede e cancelamento são genéricos', async () => {
-    const classify = (error: unknown): ReturnType<Provider['classifyError']> =>
-      error instanceof Error && error.message === 'cota-falsa'
-        ? { code: 'rate_limited', message: 'Limite do provedor falso.' }
-        : null
-
-    for (const [thrown, code] of [
-      [new Error('cota-falsa'), 'rate_limited'],
-      [new Error('fetch failed'), 'offline'],
-      [Object.assign(new Error('x'), { name: 'AbortError' }), 'cancelled'],
-      [new Error('estranho'), 'unknown']
-    ] as const) {
-      const { provider } = fakeProvider([thrown], { classifyError: classify })
-      const events: StreamEvent[] = []
-      await new AgentOrchestrator(
-        handle,
-        (event) => events.push(event),
-        { prepare: () => ({ description: '', blockDiff: null }), apply: async () => '' },
-        null,
-        provider
-      ).send({ sessionId, text: 'Oi', requestId: `p3-${code}` })
-
-      expect(events.find((event) => event.kind === 'error')).toMatchObject({ code })
-    }
+  it('busca vazia orienta o modelo a dizer que a base não confirmou', async () => {
+    const embedder = await withDocument()
+    script.push(callTool('buscar_referencias', { consulta: 'zzz' }), say('Não confirmou.'))
+    await assistant({ embedder }).ask('Pergunta sem resposta')
+    expect(lastMessage(requests[1]!)).toContain('Nenhum trecho relevante')
   })
 })

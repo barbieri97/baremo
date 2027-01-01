@@ -12,38 +12,39 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { openDatabase } from '../../src/main/db/gateway'
-import type { BaremoDatabase } from '../../src/main/db/gateway'
-import { runMigrations } from '../../src/main/db/migrate'
-import { seedIfEmpty } from '../../src/main/db/seed'
-import { colors } from '../../src/main/db/schema'
-import { createPatient } from '../../src/main/repositories/patients'
-import { createInstrument } from '../../src/main/repositories/trees'
+import { openTestDatabase } from '../helpers/db'
+import type { TestDatabase } from '../helpers/db'
+import { seedIfEmpty } from '../../server/db/seed'
+import { colors } from '../../server/db/schema'
+import { createPatient } from '../../server/repositories/patients'
+import { createInstrument } from '../../server/repositories/trees'
 import {
   listRangesForInstruments,
   saveRanges
-} from '../../src/main/repositories/classification-ranges'
-import { createAssessment, listResults, saveResults } from '../../src/main/repositories/assessments'
-import type { AssessmentResultInput } from '../../src/shared/contracts/entities'
+} from '../../server/repositories/classification-ranges'
+import { createAssessment, listResults, saveResults } from '../../server/repositories/assessments'
+import type { AssessmentResultInput } from '../../shared/contracts/entities'
 
-let handle: BaremoDatabase
+let handle: TestDatabase
 let directory: string
 let assessmentId: string
 let parentId: string
 let childAId: string
 let childBId: string
 
-function instrument(name: string, parent: string | null): string {
-  return createInstrument(handle, {
-    parentId: parent,
-    name,
-    acronym: null,
-    cognitiveFunctionId: null,
-    minAgeYears: null,
-    maxAgeYears: null,
-    reference: null,
-    order: 0
-  }).id
+async function instrument(name: string, parent: string | null): Promise<string> {
+  return (
+    await createInstrument(handle, {
+      parentId: parent,
+      name,
+      acronym: null,
+      cognitiveFunctionId: null,
+      minAgeYears: null,
+      maxAgeYears: null,
+      reference: null,
+      order: 0
+    })
+  ).id
 }
 
 function input(
@@ -62,39 +63,42 @@ function input(
   }
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), 'baremo-batch-'))
-  handle = openDatabase(join(directory, 'test.db'))
-  runMigrations(handle)
-  seedIfEmpty(handle)
+  handle = await openTestDatabase()
+  await seedIfEmpty(handle)
 
-  const palette = handle.db.select().from(colors).all()
+  const palette = await handle.db.select().from(colors)
 
-  const patientId = createPatient(handle, {
-    fullName: 'Paciente de Teste',
-    birthDate: '2015-01-01',
-    sex: 'unspecified',
-    education: null,
-    handedness: 'unspecified',
-    guardian: null,
-    contact: null,
-    notes: null
-  }).id
+  const patientId = (
+    await createPatient(handle, {
+      fullName: 'Paciente de Teste',
+      birthDate: '2015-01-01',
+      sex: 'unspecified',
+      education: null,
+      handedness: 'unspecified',
+      guardian: null,
+      contact: null,
+      notes: null
+    })
+  ).id
 
-  assessmentId = createAssessment(handle, {
-    patientId,
-    date: '2026-01-15',
-    referralReason: null,
-    complaint: null,
-    notes: null
-  }).id
+  assessmentId = (
+    await createAssessment(handle, {
+      patientId,
+      date: '2026-01-15',
+      referralReason: null,
+      complaint: null,
+      notes: null
+    })
+  ).id
 
-  parentId = instrument('Bateria', null)
-  childAId = instrument('Subteste A', parentId)
-  childBId = instrument('Subteste B', parentId)
+  parentId = await instrument('Bateria', null)
+  childAId = await instrument('Subteste A', parentId)
+  childBId = await instrument('Subteste B', parentId)
 
   for (const id of [childAId, childBId]) {
-    saveRanges(handle, id, 'scaledScore', [
+    await saveRanges(handle, id, 'scaledScore', [
       {
         classificationName: 'Abaixo',
         minValue: 1,
@@ -113,7 +117,7 @@ beforeAll(() => {
       }
     ])
   }
-  saveRanges(handle, parentId, 'standardScore', [
+  await saveRanges(handle, parentId, 'standardScore', [
     {
       classificationName: 'Média',
       minValue: 40,
@@ -125,38 +129,39 @@ beforeAll(() => {
   ])
 })
 
-afterAll(() => {
+afterAll(async () => {
   handle.close()
   rmSync(directory, { recursive: true, force: true })
 })
 
 describe('faixas de vários instrumentos', () => {
-  it('traz as faixas de todos os tipos dos instrumentos pedidos, e só deles', () => {
-    const ranges = listRangesForInstruments(handle, [parentId, childAId])
+  it('traz as faixas de todos os tipos dos instrumentos pedidos, e só deles', async () => {
+    const ranges = await listRangesForInstruments(handle, [parentId, childAId])
     expect(new Set(ranges.map((range) => range.instrumentId))).toEqual(
       new Set([parentId, childAId])
     )
     expect(new Set(ranges.map((range) => range.scoreType))).toEqual(
       new Set(['standardScore', 'scaledScore'])
     )
-    expect(listRangesForInstruments(handle, [])).toEqual([])
+    expect(await listRangesForInstruments(handle, [])).toEqual([])
   })
 })
 
 describe('gravação em lote', () => {
-  it('um item inválido desfaz o lote inteiro e a mensagem nomeia o instrumento', () => {
-    expect(() =>
-      saveResults(handle, assessmentId, [
-        { id: null, input: input(childAId, 5) },
-        { id: null, input: input(childBId, 25) }
-      ])
-    ).toThrow(/Subteste B/)
+  it('um item inválido desfaz o lote inteiro e a mensagem nomeia o instrumento', async () => {
+    await expect(
+      (async () =>
+        await saveResults(handle, assessmentId, [
+          { id: null, input: input(childAId, 5) },
+          { id: null, input: input(childBId, 25) }
+        ]))()
+    ).rejects.toThrow(/Subteste B/)
 
-    expect(listResults(handle, assessmentId)).toHaveLength(0)
+    expect(await listResults(handle, assessmentId)).toHaveLength(0)
   })
 
-  it('grava pai e filhos com a classificação resolvida no momento', () => {
-    const saved = saveResults(handle, assessmentId, [
+  it('grava pai e filhos com a classificação resolvida no momento', async () => {
+    const saved = await saveResults(handle, assessmentId, [
       { id: null, input: input(parentId, 95, 'standardScore') },
       { id: null, input: input(childAId, 5) },
       { id: null, input: input(childBId, 12) }
@@ -169,12 +174,14 @@ describe('gravação em lote', () => {
     expect(byInstrument.get(childBId)?.classificationName).toBe('Média ou acima')
   })
 
-  it('itens com id atualizam o resultado existente em vez de duplicar', () => {
-    const existing = listResults(handle, assessmentId).find((row) => row.instrumentId === childAId)!
+  it('itens com id atualizam o resultado existente em vez de duplicar', async () => {
+    const existing = (await listResults(handle, assessmentId)).find(
+      (row) => row.instrumentId === childAId
+    )!
 
-    saveResults(handle, assessmentId, [{ id: existing.id, input: input(childAId, 10) }])
+    await saveResults(handle, assessmentId, [{ id: existing.id, input: input(childAId, 10) }])
 
-    const rows = listResults(handle, assessmentId)
+    const rows = await listResults(handle, assessmentId)
     expect(rows).toHaveLength(3)
     expect(rows.find((row) => row.id === existing.id)?.classificationName).toBe('Média ou acima')
   })

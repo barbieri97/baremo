@@ -6,15 +6,15 @@
  * `tests/unit/ai-orchestrator.spec.ts`.
  */
 
+import { run, first } from '../../server/db/gateway'
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { eq } from 'drizzle-orm'
-import { openDatabase } from '../../src/main/db/gateway'
-import type { BaremoDatabase } from '../../src/main/db/gateway'
-import { runMigrations } from '../../src/main/db/migrate'
+import { openTestDatabase } from '../helpers/db'
+import type { TestDatabase } from '../helpers/db'
 import {
   assessmentResults,
   assessments,
@@ -25,11 +25,11 @@ import {
   instrumentSecondaryFunctions,
   instruments,
   patients
-} from '../../src/main/db/schema'
-import { applyCatalogWrite, previewCatalogWrite } from '../../src/main/services/ai-catalog-write'
-import { CATALOG_TOOL_NAMES, toolDeclarations } from '../../src/main/ai/tools'
+} from '../../server/db/schema'
+import { applyCatalogWrite, previewCatalogWrite } from '../../server/services/ai-catalog-write'
+import { CATALOG_TOOL_NAMES, toolDeclarations } from '../../server/ai/tools'
 
-let handle: BaremoDatabase
+let handle: TestDatabase
 let directory: string
 
 const MEMORY = randomUUID()
@@ -38,10 +38,9 @@ const WISC = randomUUID()
 const DIGITS = randomUUID()
 const COLOR = randomUUID()
 
-function insertInstrument(id: string, name: string, parentId: string | null): void {
-  handle.db
-    .insert(instruments)
-    .values({
+async function insertInstrument(id: string, name: string, parentId: string | null): Promise<void> {
+  await run(
+    handle.db.insert(instruments).values({
       id,
       parentId,
       name,
@@ -52,40 +51,38 @@ function insertInstrument(id: string, name: string, parentId: string | null): vo
       reference: null,
       order: 0
     })
-    .run()
+  )
 }
 
-beforeAll(() => {
+beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), 'baremo-catalog-write-'))
-  handle = openDatabase(join(directory, 'test.db'))
-  runMigrations(handle)
-  handle.db
-    .insert(colors)
-    .values({ id: COLOR, name: 'Azul', hex: '#2B6CB0', order: 0, isSeed: true })
-    .run()
+  handle = await openTestDatabase()
+  await run(
+    handle.db
+      .insert(colors)
+      .values({ id: COLOR, name: 'Azul', hex: '#2B6CB0', order: 0, isSeed: true })
+  )
 })
 
-beforeEach(() => {
-  handle.db.delete(assessmentResults).run()
-  handle.db.delete(assessments).run()
-  handle.db.delete(patients).run()
-  handle.db.delete(classificationRanges).run()
-  handle.db.delete(instruments).run()
-  handle.db.delete(cognitiveFunctions).run()
-  handle.db.delete(auditLog).run()
+beforeEach(async () => {
+  await run(handle.db.delete(assessmentResults))
+  await run(handle.db.delete(assessments))
+  await run(handle.db.delete(patients))
+  await run(handle.db.delete(classificationRanges))
+  await run(handle.db.delete(instruments))
+  await run(handle.db.delete(cognitiveFunctions))
+  await run(handle.db.delete(auditLog))
 
-  handle.db
-    .insert(cognitiveFunctions)
-    .values([
+  await run(
+    handle.db.insert(cognitiveFunctions).values([
       { id: MEMORY, parentId: null, name: 'Memória', description: null, order: 0 },
       { id: ATTENTION, parentId: MEMORY, name: 'Atenção', description: null, order: 0 }
     ])
-    .run()
-  insertInstrument(WISC, 'WISC-IV', null)
-  insertInstrument(DIGITS, 'Dígitos', WISC)
-  handle.db
-    .insert(classificationRanges)
-    .values({
+  )
+  await insertInstrument(WISC, 'WISC-IV', null)
+  await insertInstrument(DIGITS, 'Dígitos', WISC)
+  await run(
+    handle.db.insert(classificationRanges).values({
       id: randomUUID(),
       instrumentId: DIGITS,
       scoreType: 'scaledScore',
@@ -95,20 +92,19 @@ beforeEach(() => {
       colorId: COLOR,
       version: 1
     })
-    .run()
+  )
 })
 
-afterAll(() => {
+afterAll(async () => {
   handle.close()
   rmSync(directory, { recursive: true, force: true })
 })
 
-function addResult(instrumentId: string): void {
+async function addResult(instrumentId: string): Promise<void> {
   const patientId = randomUUID()
   const assessmentId = randomUUID()
-  handle.db
-    .insert(patients)
-    .values({
+  await run(
+    handle.db.insert(patients).values({
       id: patientId,
       fullName: 'Ana Alves',
       birthDate: '2015-01-01',
@@ -121,10 +117,9 @@ function addResult(instrumentId: string): void {
       createdAt: new Date().toISOString(),
       archivedAt: null
     })
-    .run()
-  handle.db
-    .insert(assessments)
-    .values({
+  )
+  await run(
+    handle.db.insert(assessments).values({
       id: assessmentId,
       patientId,
       date: '2026-01-10',
@@ -134,11 +129,12 @@ function addResult(instrumentId: string): void {
       createdAt: new Date().toISOString(),
       archivedAt: null
     })
-    .run()
-  handle.db
-    .insert(assessmentResults)
-    .values({ id: randomUUID(), assessmentId, instrumentId, scoreType: 'scaledScore', value: 10 })
-    .run()
+  )
+  await run(
+    handle.db
+      .insert(assessmentResults)
+      .values({ id: randomUUID(), assessmentId, instrumentId, scoreType: 'scaledScore', value: 10 })
+  )
 }
 
 describe('tools de catálogo — propostas recusadas antes do diálogo', () => {
@@ -153,21 +149,24 @@ describe('tools de catálogo — propostas recusadas antes do diálogo', () => {
     ['edição que não muda nada', 'editar_instrumento', { instrumentoId: WISC, nome: 'WISC-IV' }],
     ['ciclo de função', 'editar_funcao_cognitiva', { funcaoId: MEMORY, funcaoPaiId: ATTENTION }],
     ['função inventada', 'excluir_funcao_cognitiva', { funcaoId: 'memoria', justificativa: 'x' }]
-  ] as const)('recusa %s', (_label, tool, args) => {
-    expect(() => previewCatalogWrite(handle, tool, { ...args })).toThrow()
+  ] as const)('recusa %s', async (_label, tool, args) => {
+    await expect(
+      (async () => await previewCatalogWrite(handle, tool, { ...args }))()
+    ).rejects.toThrow()
   })
 
-  it('recusa excluir instrumento cujo subteste tem resultado lançado', () => {
-    addResult(DIGITS)
-    expect(() =>
-      previewCatalogWrite(handle, 'excluir_instrumento', {
-        instrumentoId: WISC,
-        justificativa: 'x'
-      })
-    ).toThrow(/1 resultado/)
+  it('recusa excluir instrumento cujo subteste tem resultado lançado', async () => {
+    await addResult(DIGITS)
+    await expect(
+      (async () =>
+        await previewCatalogWrite(handle, 'excluir_instrumento', {
+          instrumentoId: WISC,
+          justificativa: 'x'
+        }))()
+    ).rejects.toThrow(/1 resultado/)
   })
 
-  it('as tools de catálogo não declaram patientId', () => {
+  it('as tools de catálogo não declaram patientId', async () => {
     const declared = toolDeclarations(true).filter((declaration) =>
       (CATALOG_TOOL_NAMES as readonly string[]).includes(declaration.name ?? '')
     )
@@ -175,16 +174,16 @@ describe('tools de catálogo — propostas recusadas antes do diálogo', () => {
     expect(JSON.stringify(declared)).not.toMatch(/patient|paciente_?id/i)
   })
 
-  it('sem tools de escrita, nenhuma de catálogo é oferecida', () => {
+  it('sem tools de escrita, nenhuma de catálogo é oferecida', async () => {
     const names = toolDeclarations(false).map((declaration) => declaration.name)
     for (const tool of CATALOG_TOOL_NAMES) expect(names).not.toContain(tool)
   })
 })
 
 describe('tools de catálogo — preview e gravação', () => {
-  it('criação mostra os campos com nomes resolvidos e grava com auditoria', () => {
+  it('criação mostra os campos com nomes resolvidos e grava com auditoria', async () => {
     const args = { nome: 'Span visual', instrumentoPaiId: WISC, funcaoCognitivaId: ATTENTION }
-    const preview = previewCatalogWrite(handle, 'criar_instrumento', args)
+    const preview = await previewCatalogWrite(handle, 'criar_instrumento', args)
     expect(preview.catalogPreview.fields).toEqual(
       expect.arrayContaining([
         { field: 'Instrumento-pai', before: null, after: 'WISC-IV' },
@@ -192,35 +191,36 @@ describe('tools de catálogo — preview e gravação', () => {
       ])
     )
 
-    const message = applyCatalogWrite(handle, 'criar_instrumento', args)
+    const message = await applyCatalogWrite(handle, 'criar_instrumento', args)
     const id = /instrumentoId: ([0-9a-f-]{36})/.exec(message)?.[1]
-    const row = handle.db
-      .select()
-      .from(instruments)
-      .where(eq(instruments.id, id ?? ''))
-      .get()
+    const row = await first(
+      handle.db
+        .select()
+        .from(instruments)
+        .where(eq(instruments.id, id ?? ''))
+    )
     expect(row).toMatchObject({
       name: 'Span visual',
       parentId: WISC,
       cognitiveFunctionId: ATTENTION
     })
 
-    const audit = handle.db.select().from(auditLog).all()
+    const audit = await handle.db.select().from(auditLog)
     expect(audit).toHaveLength(1)
     expect(audit[0]).toMatchObject({ entity: 'instrument', action: 'create', entityId: id })
     expect(audit[0]?.summary).toMatch(/assistente de IA/)
   })
 
-  it('edição mescla só os campos enviados e mostra antes/depois', () => {
+  it('edição mescla só os campos enviados e mostra antes/depois', async () => {
     const args = { instrumentoId: DIGITS, sigla: 'DG', idadeMax: '' }
-    const preview = previewCatalogWrite(handle, 'editar_instrumento', args)
+    const preview = await previewCatalogWrite(handle, 'editar_instrumento', args)
     expect(preview.catalogPreview.fields).toEqual([
       { field: 'Sigla', before: null, after: 'DG' },
       { field: 'Idade máxima', before: '16 anos', after: null }
     ])
 
-    applyCatalogWrite(handle, 'editar_instrumento', args)
-    const row = handle.db.select().from(instruments).where(eq(instruments.id, DIGITS)).get()
+    await applyCatalogWrite(handle, 'editar_instrumento', args)
+    const row = await first(handle.db.select().from(instruments).where(eq(instruments.id, DIGITS)))
     expect(row).toMatchObject({
       name: 'Dígitos',
       acronym: 'DG',
@@ -230,8 +230,8 @@ describe('tools de catálogo — preview e gravação', () => {
     })
   })
 
-  it('exclusão de instrumento mostra o impacto e apaga subtestes e faixas', () => {
-    const preview = previewCatalogWrite(handle, 'excluir_instrumento', {
+  it('exclusão de instrumento mostra o impacto e apaga subtestes e faixas', async () => {
+    const preview = await previewCatalogWrite(handle, 'excluir_instrumento', {
       instrumentoId: WISC,
       justificativa: 'Duplicado.'
     })
@@ -240,28 +240,32 @@ describe('tools de catálogo — preview e gravação', () => {
       { entity: 'Faixas de classificação que serão excluídas', count: 1 }
     ])
 
-    applyCatalogWrite(handle, 'excluir_instrumento', { instrumentoId: WISC, justificativa: 'x' })
-    expect(handle.db.select().from(instruments).all()).toHaveLength(0)
-    expect(handle.db.select().from(classificationRanges).all()).toHaveLength(0)
+    await applyCatalogWrite(handle, 'excluir_instrumento', {
+      instrumentoId: WISC,
+      justificativa: 'x'
+    })
+    expect(await handle.db.select().from(instruments)).toHaveLength(0)
+    expect(await handle.db.select().from(classificationRanges)).toHaveLength(0)
   })
 
-  it('a gravação revalida: resultado lançado depois do diálogo barra a exclusão', () => {
-    previewCatalogWrite(handle, 'excluir_instrumento', {
+  it('a gravação revalida: resultado lançado depois do diálogo barra a exclusão', async () => {
+    await previewCatalogWrite(handle, 'excluir_instrumento', {
       instrumentoId: DIGITS,
       justificativa: 'x'
     })
-    addResult(DIGITS)
-    expect(() =>
-      applyCatalogWrite(handle, 'excluir_instrumento', {
-        instrumentoId: DIGITS,
-        justificativa: 'x'
-      })
-    ).toThrow()
-    expect(handle.db.select().from(instruments).all()).toHaveLength(2)
+    await addResult(DIGITS)
+    await expect(
+      (async () =>
+        await applyCatalogWrite(handle, 'excluir_instrumento', {
+          instrumentoId: DIGITS,
+          justificativa: 'x'
+        }))()
+    ).rejects.toThrow()
+    expect(await handle.db.select().from(instruments)).toHaveLength(2)
   })
 
-  it('exclusão de função remove subfunções e desvincula instrumentos, sem apagá-los', () => {
-    const preview = previewCatalogWrite(handle, 'excluir_funcao_cognitiva', {
+  it('exclusão de função remove subfunções e desvincula instrumentos, sem apagá-los', async () => {
+    const preview = await previewCatalogWrite(handle, 'excluir_funcao_cognitiva', {
       funcaoId: MEMORY,
       justificativa: 'x'
     })
@@ -270,32 +274,34 @@ describe('tools de catálogo — preview e gravação', () => {
       { entity: 'Instrumentos que perderão o vínculo', count: 2 }
     ])
 
-    applyCatalogWrite(handle, 'excluir_funcao_cognitiva', { funcaoId: MEMORY, justificativa: 'x' })
-    expect(handle.db.select().from(cognitiveFunctions).all()).toHaveLength(0)
-    const remaining = handle.db.select().from(instruments).all()
+    await applyCatalogWrite(handle, 'excluir_funcao_cognitiva', {
+      funcaoId: MEMORY,
+      justificativa: 'x'
+    })
+    expect(await handle.db.select().from(cognitiveFunctions)).toHaveLength(0)
+    const remaining = await handle.db.select().from(instruments)
     expect(remaining).toHaveLength(2)
     expect(remaining.every((row) => row.cognitiveFunctionId === null)).toBe(true)
   })
 
-  it('secundárias: preview mostra os nomes, gravação respeita a ordem', () => {
+  it('secundárias: preview mostra os nomes, gravação respeita a ordem', async () => {
     const args = {
       instrumentoId: WISC,
       funcaoCognitivaId: MEMORY,
       funcoesSecundariasIds: [ATTENTION]
     }
-    const preview = previewCatalogWrite(handle, 'editar_instrumento', args)
+    const preview = await previewCatalogWrite(handle, 'editar_instrumento', args)
     expect(preview.catalogPreview.fields).toContainEqual({
       field: 'Funções secundárias',
       before: null,
       after: 'Atenção'
     })
 
-    applyCatalogWrite(handle, 'editar_instrumento', args)
-    const links = handle.db
+    await applyCatalogWrite(handle, 'editar_instrumento', args)
+    const links = await handle.db
       .select()
       .from(instrumentSecondaryFunctions)
       .where(eq(instrumentSecondaryFunctions.instrumentId, WISC))
-      .all()
     expect(links.map((link) => link.cognitiveFunctionId)).toEqual([ATTENTION])
   })
 
@@ -306,25 +312,30 @@ describe('tools de catálogo — preview e gravação', () => {
     ],
     ['secundária sem principal', { funcaoCognitivaId: '', funcoesSecundariasIds: [ATTENTION] }],
     ['secundária inexistente', { funcaoCognitivaId: MEMORY, funcoesSecundariasIds: [randomUUID()] }]
-  ])('secundárias: %s é barrada já no preview', (_label, extra) => {
-    expect(() =>
-      previewCatalogWrite(handle, 'editar_instrumento', { instrumentoId: WISC, ...extra })
-    ).toThrow()
-    expect(handle.db.select().from(instrumentSecondaryFunctions).all()).toHaveLength(0)
+  ])('secundárias: %s é barrada já no preview', async (_label, extra) => {
+    await expect(
+      (async () =>
+        await previewCatalogWrite(handle, 'editar_instrumento', {
+          instrumentoId: WISC,
+          ...extra
+        }))()
+    ).rejects.toThrow()
+    expect(await handle.db.select().from(instrumentSecondaryFunctions)).toHaveLength(0)
   })
 
-  it('cria e edita função cognitiva', () => {
-    const message = applyCatalogWrite(handle, 'criar_funcao_cognitiva', {
+  it('cria e edita função cognitiva', async () => {
+    const message = await applyCatalogWrite(handle, 'criar_funcao_cognitiva', {
       nome: 'Linguagem',
       descricao: 'Expressiva e receptiva.'
     })
     const id = /funcaoId: ([0-9a-f-]{36})/.exec(message)?.[1] ?? ''
-    applyCatalogWrite(handle, 'editar_funcao_cognitiva', { funcaoId: id, funcaoPaiId: MEMORY })
-    const row = handle.db
-      .select()
-      .from(cognitiveFunctions)
-      .where(eq(cognitiveFunctions.id, id))
-      .get()
+    await applyCatalogWrite(handle, 'editar_funcao_cognitiva', {
+      funcaoId: id,
+      funcaoPaiId: MEMORY
+    })
+    const row = await first(
+      handle.db.select().from(cognitiveFunctions).where(eq(cognitiveFunctions.id, id))
+    )
     expect(row).toMatchObject({
       name: 'Linguagem',
       description: 'Expressiva e receptiva.',

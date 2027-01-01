@@ -17,19 +17,18 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
-import { openDatabase } from '../../src/main/db/gateway'
-import type { BaremoDatabase } from '../../src/main/db/gateway'
-import { runMigrations } from '../../src/main/db/migrate'
-import { seedIfEmpty } from '../../src/main/db/seed'
-import { colors } from '../../src/main/db/schema'
-import { createPatient } from '../../src/main/repositories/patients'
-import { createCognitiveFunction, createInstrument } from '../../src/main/repositories/trees'
-import { saveRanges } from '../../src/main/repositories/classification-ranges'
-import { createAssessment, saveResult } from '../../src/main/repositories/assessments'
-import { buildResultsOverview } from '../../src/main/services/results-overview'
-import type { ResultsOverview } from '@shared/contracts/results'
+import { openTestDatabase } from '../helpers/db'
+import type { TestDatabase } from '../helpers/db'
+import { seedIfEmpty } from '../../server/db/seed'
+import { colors } from '../../server/db/schema'
+import { createPatient } from '../../server/repositories/patients'
+import { createCognitiveFunction, createInstrument } from '../../server/repositories/trees'
+import { saveRanges } from '../../server/repositories/classification-ranges'
+import { createAssessment, saveResult } from '../../server/repositories/assessments'
+import { buildResultsOverview } from '../../server/services/results-overview'
+import type { ResultsOverview } from '../../shared/contracts/results'
 
-let handle: BaremoDatabase
+let handle: TestDatabase
 let directory: string
 let assessmentId: string
 let colorId: string
@@ -43,30 +42,38 @@ const fn: Record<string, string> = {}
  * `percentile` com duas faixas: abaixo de 50 é nível 1, daí para cima é 5. O
  * valor escolhido em cada chamada é o que define o nível do resultado.
  */
-function addFunction(name: string, parentId: string | null): string {
-  const id = createCognitiveFunction(handle, {
-    parentId,
-    name,
-    description: null,
-    order: 0
-  }).id
+async function addFunction(name: string, parentId: string | null): Promise<string> {
+  const id = (
+    await createCognitiveFunction(handle, {
+      parentId,
+      name,
+      description: null,
+      order: 0
+    })
+  ).id
   fn[name] = id
   return id
 }
 
-function addScoredInstrument(name: string, cognitiveFunctionId: string, value: number): void {
-  const instrumentId = createInstrument(handle, {
-    parentId: null,
-    name,
-    acronym: null,
-    cognitiveFunctionId,
-    minAgeYears: null,
-    maxAgeYears: null,
-    reference: null,
-    order: 0
-  }).id
+async function addScoredInstrument(
+  name: string,
+  cognitiveFunctionId: string,
+  value: number
+): Promise<void> {
+  const instrumentId = (
+    await createInstrument(handle, {
+      parentId: null,
+      name,
+      acronym: null,
+      cognitiveFunctionId,
+      minAgeYears: null,
+      maxAgeYears: null,
+      reference: null,
+      order: 0
+    })
+  ).id
 
-  saveRanges(handle, instrumentId, 'percentile', [
+  await saveRanges(handle, instrumentId, 'percentile', [
     {
       classificationName: 'Rebaixado',
       minValue: 0,
@@ -85,7 +92,7 @@ function addScoredInstrument(name: string, cognitiveFunctionId: string, value: n
     }
   ])
 
-  saveResult(handle, null, {
+  await saveResult(handle, null, {
     assessmentId,
     instrumentId,
     scoreType: 'percentile',
@@ -97,19 +104,21 @@ function addScoredInstrument(name: string, cognitiveFunctionId: string, value: n
 }
 
 /** Instrumento sem faixas: grava resultado, mas o nível fica nulo. */
-function addUnleveledInstrument(name: string, cognitiveFunctionId: string): void {
-  const instrumentId = createInstrument(handle, {
-    parentId: null,
-    name,
-    acronym: null,
-    cognitiveFunctionId,
-    minAgeYears: null,
-    maxAgeYears: null,
-    reference: null,
-    order: 0
-  }).id
+async function addUnleveledInstrument(name: string, cognitiveFunctionId: string): Promise<void> {
+  const instrumentId = (
+    await createInstrument(handle, {
+      parentId: null,
+      name,
+      acronym: null,
+      cognitiveFunctionId,
+      minAgeYears: null,
+      maxAgeYears: null,
+      reference: null,
+      order: 0
+    })
+  ).id
 
-  saveResult(handle, null, {
+  await saveResult(handle, null, {
     assessmentId,
     instrumentId,
     scoreType: 'percentile',
@@ -122,32 +131,35 @@ function addUnleveledInstrument(name: string, cognitiveFunctionId: string): void
 
 let overview: ResultsOverview
 
-beforeAll(() => {
+beforeAll(async () => {
   directory = mkdtempSync(join(tmpdir(), 'baremo-overview-'))
-  handle = openDatabase(join(directory, 'test.db'))
-  runMigrations(handle)
-  seedIfEmpty(handle)
+  handle = await openTestDatabase()
+  await seedIfEmpty(handle)
 
-  colorId = handle.db.select().from(colors).all()[0]!.id
+  colorId = (await handle.db.select().from(colors))[0]!.id
 
-  const patientId = createPatient(handle, {
-    fullName: 'Paciente de Teste',
-    birthDate: '1990-01-01',
-    sex: 'unspecified',
-    education: null,
-    handedness: 'unspecified',
-    guardian: null,
-    contact: null,
-    notes: null
-  }).id
+  const patientId = (
+    await createPatient(handle, {
+      fullName: 'Paciente de Teste',
+      birthDate: '1990-01-01',
+      sex: 'unspecified',
+      education: null,
+      handedness: 'unspecified',
+      guardian: null,
+      contact: null,
+      notes: null
+    })
+  ).id
 
-  assessmentId = createAssessment(handle, {
-    patientId,
-    date: '2026-01-15',
-    referralReason: null,
-    complaint: null,
-    notes: null
-  }).id
+  assessmentId = (
+    await createAssessment(handle, {
+      patientId,
+      date: '2026-01-15',
+      referralReason: null,
+      complaint: null,
+      notes: null
+    })
+  ).id
 
   // ── A árvore de teste ────────────────────────────────────────────────────
   //
@@ -163,25 +175,22 @@ beforeAll(() => {
   // Praxias          ← filha sem nível, para o eixo ter de sumir
   //   Sem faixa      (resultado sem classificação)
 
-  const atencao = addFunction('Atenção', null)
-  addScoredInstrument('Teste Sustentada', addFunction('Sustentada', atencao), 10)
-  addScoredInstrument('Teste Seletiva', addFunction('Seletiva', atencao), 10)
-  addScoredInstrument('Teste Dividida', addFunction('Dividida', atencao), 90)
+  const atencao = await addFunction('Atenção', null)
+  await addScoredInstrument('Teste Sustentada', await addFunction('Sustentada', atencao), 10)
+  await addScoredInstrument('Teste Seletiva', await addFunction('Seletiva', atencao), 10)
+  await addScoredInstrument('Teste Dividida', await addFunction('Dividida', atencao), 90)
+  const memoria = await addFunction('Memória', null)
+  await addScoredInstrument('Teste Memória Global', memoria, 90)
+  await addScoredInstrument('Teste Trabalho', await addFunction('Trabalho', memoria), 10)
+  await addScoredInstrument('Teste Episódica', await addFunction('Episódica', memoria), 10)
+  await addScoredInstrument('Teste Linguagem', await addFunction('Linguagem', null), 90)
+  const praxias = await addFunction('Praxias', null)
+  await addUnleveledInstrument('Teste Sem Faixa', await addFunction('Sem nível', praxias))
 
-  const memoria = addFunction('Memória', null)
-  addScoredInstrument('Teste Memória Global', memoria, 90)
-  addScoredInstrument('Teste Trabalho', addFunction('Trabalho', memoria), 10)
-  addScoredInstrument('Teste Episódica', addFunction('Episódica', memoria), 10)
-
-  addScoredInstrument('Teste Linguagem', addFunction('Linguagem', null), 90)
-
-  const praxias = addFunction('Praxias', null)
-  addUnleveledInstrument('Teste Sem Faixa', addFunction('Sem nível', praxias))
-
-  overview = buildResultsOverview(handle, assessmentId, [])
+  overview = await buildResultsOverview(handle, assessmentId, [])
 })
 
-afterAll(() => {
+afterAll(async () => {
   handle.close()
   rmSync(directory, { recursive: true, force: true })
 })
@@ -193,11 +202,11 @@ const groupNamed = (name: string): NonNullable<ResultsOverview['functionGroups']
 }
 
 describe('a lista plana de funções continua por atribuição direta', () => {
-  it('a função pai sem instrumentos próprios não vira cartão', () => {
+  it('a função pai sem instrumentos próprios não vira cartão', async () => {
     expect(overview.functions.map((entry) => entry.name)).not.toContain('Atenção')
   })
 
-  it('a função pai COM instrumento próprio conta só o dela', () => {
+  it('a função pai COM instrumento próprio conta só o dela', async () => {
     const memoria = overview.functions.find((entry) => entry.name === 'Memória')
     expect(memoria?.points).toHaveLength(1)
     expect(memoria?.averageLevel).toBe(5)
@@ -205,24 +214,24 @@ describe('a lista plana de funções continua por atribuição direta', () => {
 })
 
 describe('radar geral', () => {
-  it('compara as funções raiz, inclusive a que não tem instrumento próprio', () => {
+  it('compara as funções raiz, inclusive a que não tem instrumento próprio', async () => {
     const names = overview.overallRadar?.axes.map((axis) => axis.name)
     expect(names).toContain('Atenção')
     expect(names).toEqual(['Atenção', 'Memória', 'Linguagem'])
   })
 
-  it('a raiz sem nível em nenhum lugar da subárvore não vira eixo', () => {
+  it('a raiz sem nível em nenhum lugar da subárvore não vira eixo', async () => {
     expect(overview.overallRadar?.axes.map((axis) => axis.name)).not.toContain('Praxias')
   })
 
-  it('o nível da raiz soma a subárvore inteira, e não só os resultados diretos', () => {
+  it('o nível da raiz soma a subárvore inteira, e não só os resultados diretos', async () => {
     const memoria = overview.overallRadar?.axes.find((axis) => axis.name === 'Memória')
     // próprio 5, filhas 1 e 1 → 7/3. Só o direto daria 5.
     expect(memoria?.averageLevel).toBeCloseTo(7 / 3)
     expect(memoria?.resultCount).toBe(3)
   })
 
-  it('ordena os eixos pela árvore, não pelo nível', () => {
+  it('ordena os eixos pela árvore, não pelo nível', async () => {
     // Atenção (1+1+5)/3 = 2,33 vem antes de Memória 2,33 e de Linguagem 5 por
     // ordem de cadastro — a forma do polígono tem de ser estável entre datas.
     const levels = overview.overallRadar?.axes.map((axis) => axis.name)
@@ -231,29 +240,29 @@ describe('radar geral', () => {
 })
 
 describe('radar por função pai', () => {
-  it('compara as filhas quando há três com nível', () => {
+  it('compara as filhas quando há três com nível', async () => {
     const radar = groupNamed('Atenção').radars[0]
     expect(radar?.parentId).toBe(fn['Atenção'])
     expect(radar?.axes.map((axis) => axis.name)).toEqual(['Sustentada', 'Seletiva', 'Dividida'])
   })
 
-  it('some com menos de três eixos', () => {
+  it('some com menos de três eixos', async () => {
     // Memória tem duas filhas: um radar de dois eixos seria um traço.
     expect(groupNamed('Memória').radars).toHaveLength(0)
   })
 
-  it('não desenha radar para função raiz sem filhas', () => {
+  it('não desenha radar para função raiz sem filhas', async () => {
     expect(groupNamed('Linguagem').radars).toHaveLength(0)
   })
 
-  it('o resultado direto do pai não vira eixo do radar dele', () => {
+  it('o resultado direto do pai não vira eixo do radar dele', async () => {
     const nomes = groupNamed('Atenção').radars[0]?.axes.map((axis) => axis.name)
     expect(nomes).not.toContain('Atenção')
   })
 })
 
 describe('grupos por função raiz', () => {
-  it('agregam a subárvore inteira no cabeçalho', () => {
+  it('agregam a subárvore inteira no cabeçalho', async () => {
     const atencao = groupNamed('Atenção')
     expect(atencao.resultCount).toBe(3)
     expect(atencao.belowExpected).toBe(2)
@@ -261,7 +270,7 @@ describe('grupos por função raiz', () => {
     expect(atencao.distribution[5]).toBe(1)
   })
 
-  it('aninham as tabelas das filhas, e a do próprio pai quando existe', () => {
+  it('aninham as tabelas das filhas, e a do próprio pai quando existe', async () => {
     // Dentro do bloco vale a mesma ordem do panorama: mais rebaixada
     // primeiro, empate de nível desfeito pelo nome em pt-BR.
     expect(groupNamed('Atenção').functions.map((entry) => entry.name)).toEqual([
@@ -276,14 +285,14 @@ describe('grupos por função raiz', () => {
     ])
   })
 
-  it('a raiz sem nível nenhum ainda aparece, para os resultados não sumirem', () => {
+  it('a raiz sem nível nenhum ainda aparece, para os resultados não sumirem', async () => {
     const praxias = groupNamed('Praxias')
     expect(praxias.averageLevel).toBeNull()
     expect(praxias.resultCount).toBe(1)
     expect(praxias.radars).toHaveLength(0)
   })
 
-  it('ordena da mais rebaixada para a mais preservada, sem nível por último', () => {
+  it('ordena da mais rebaixada para a mais preservada, sem nível por último', async () => {
     expect(overview.functionGroups.map((group) => group.name)).toEqual([
       'Atenção',
       'Memória',

@@ -1,0 +1,11 @@
+*
+!app
+!server
+!shared
+!workers
+!public
+!scripts
+!package.json
+!package-lock.json
+!nuxt.config.ts
+!tsconfig.json

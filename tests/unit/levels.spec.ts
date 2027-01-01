@@ -19,15 +19,15 @@ import {
   LEVEL_UNKNOWN_HEX,
   suggestLevels,
   toClassificationLevel
-} from '../../src/shared/domain/levels'
-import type { ClassificationLevel } from '../../src/shared/domain/levels'
+} from '../../shared/domain/levels'
+import type { ClassificationLevel } from '../../shared/domain/levels'
 
 describe('a escala', () => {
-  it('tem cinco níveis, do mais rebaixado ao mais elevado', () => {
+  it('tem cinco níveis, do mais rebaixado ao mais elevado', async () => {
     expect(CLASSIFICATION_LEVELS.map((entry) => entry.level)).toEqual([1, 2, 3, 4, 5])
   })
 
-  it('usa cores válidas em #RRGGBB', () => {
+  it('usa cores válidas em #RRGGBB', async () => {
     for (const entry of CLASSIFICATION_LEVELS) {
       expect(entry.hex).toMatch(/^#[0-9A-Fa-f]{6}$/)
     }
@@ -35,11 +35,11 @@ describe('a escala', () => {
 })
 
 describe('toClassificationLevel — a fronteira com o banco', () => {
-  it('aceita 1 a 5', () => {
+  it('aceita 1 a 5', async () => {
     expect([1, 2, 3, 4, 5].map(toClassificationLevel)).toEqual([1, 2, 3, 4, 5])
   })
 
-  it('recusa qualquer outra coisa, virando "sem nível"', () => {
+  it('recusa qualquer outra coisa, virando "sem nível"', async () => {
     // A coluna é um INTEGER solto: um banco editado à mão não pode conseguir
     // pintar uma função de verde com um valor fora da escala.
     for (const value of [0, 6, -1, 2.5, null, undefined, '3', NaN]) {
@@ -49,25 +49,25 @@ describe('toClassificationLevel — a fronteira com o banco', () => {
 })
 
 describe('aggregateLevel', () => {
-  it('é a média dos níveis conhecidos', () => {
+  it('é a média dos níveis conhecidos', async () => {
     expect(aggregateLevel([1, 2, 3])).toBe(2)
     expect(aggregateLevel([2, 5])).toBe(3.5)
   })
 
-  it('ignora os resultados sem nível em vez de contá-los como zero', () => {
+  it('ignora os resultados sem nível em vez de contá-los como zero', async () => {
     // Contar como zero puxaria a média para baixo e faria uma função sem
     // níveis cadastrados parecer a mais comprometida de todas.
     expect(aggregateLevel([4, null, 4])).toBe(4)
   })
 
-  it('devolve null quando nenhum resultado tem nível', () => {
+  it('devolve null quando nenhum resultado tem nível', async () => {
     expect(aggregateLevel([null, null])).toBeNull()
     expect(aggregateLevel([])).toBeNull()
   })
 })
 
 describe('levelDistribution e countBelowExpected', () => {
-  it('conta por nível e separa os desconhecidos', () => {
+  it('conta por nível e separa os desconhecidos', async () => {
     expect(levelDistribution([1, 1, 3, 5, null])).toEqual({
       1: 2,
       2: 0,
@@ -78,18 +78,18 @@ describe('levelDistribution e countBelowExpected', () => {
     })
   })
 
-  it('conta como abaixo do esperado apenas os níveis 1 e 2', () => {
+  it('conta como abaixo do esperado apenas os níveis 1 e 2', async () => {
     expect(countBelowExpected([1, 2, 3, 4, 5, null])).toBe(2)
   })
 })
 
 describe('cor', () => {
-  it('dá cinza neutro ao resultado sem nível — nunca verde nem vermelho', () => {
+  it('dá cinza neutro ao resultado sem nível — nunca verde nem vermelho', async () => {
     expect(levelColor(null)).toBe(LEVEL_UNKNOWN_HEX)
     expect(levelColorContinuous(null)).toBe(LEVEL_UNKNOWN_HEX)
   })
 
-  it('interpola o nível médio, que é fracionário', () => {
+  it('interpola o nível médio, que é fracionário', async () => {
     // Arredondar 2,1 e 2,9 para o mesmo nível apagaria justamente a diferença
     // que o panorama existe para mostrar.
     const low = levelColorContinuous(2.1)
@@ -98,24 +98,24 @@ describe('cor', () => {
     expect(low).toMatch(/^#[0-9a-f]{6}$/)
   })
 
-  it('nos valores inteiros devolve exatamente a cor do nível', () => {
+  it('nos valores inteiros devolve exatamente a cor do nível', async () => {
     expect(levelColorContinuous(3)).toBe(levelColor(3))
     expect(levelColorContinuous(5)).toBe(levelColor(5))
   })
 
-  it('não estoura fora da escala', () => {
+  it('não estoura fora da escala', async () => {
     expect(levelColorContinuous(0.2)).toBe(levelColor(1))
     expect(levelColorContinuous(9)).toBe(levelColor(5))
   })
 })
 
 describe('suggestLevels', () => {
-  it('espalha as pontas nos extremos', () => {
+  it('espalha as pontas nos extremos', async () => {
     expect(suggestLevels(3, false)).toEqual([1, 3, 5])
     expect(suggestLevels(5, false)).toEqual([1, 2, 3, 4, 5])
   })
 
-  it('acomoda um conjunto de sete faixas sem inventar níveis', () => {
+  it('acomoda um conjunto de sete faixas sem inventar níveis', async () => {
     const levels = suggestLevels(7, false)
     expect(levels).toHaveLength(7)
     expect(levels[0]).toBe(1)
@@ -126,18 +126,18 @@ describe('suggestLevels', () => {
     }
   })
 
-  it('inverte a série numa escala de sintoma', () => {
+  it('inverte a série numa escala de sintoma', async () => {
     // Escore alto = pior. A faixa de maior valor é a que recebe o nível 1.
     expect(suggestLevels(3, true)).toEqual([5, 3, 1])
     expect(suggestLevels(5, true)).toEqual([5, 4, 3, 2, 1])
   })
 
-  it('trata os casos degenerados', () => {
+  it('trata os casos degenerados', async () => {
     expect(suggestLevels(0, false)).toEqual([])
     expect(suggestLevels(1, false)).toEqual([3])
   })
 
-  it('só produz níveis dentro da escala', () => {
+  it('só produz níveis dentro da escala', async () => {
     for (const count of [1, 2, 3, 4, 5, 6, 7, 8, 12, 20]) {
       for (const level of suggestLevels(count, false)) {
         expect(CLASSIFICATION_LEVELS.map((e) => e.level)).toContain(

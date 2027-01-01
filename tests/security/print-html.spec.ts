@@ -15,10 +15,10 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { buildPrintDocument, PRINT_CSP, sanitizeBody } from '../../src/main/pdf/document-html'
+import { buildPrintDocument, PRINT_CSP, sanitizeBody } from '../../server/pdf/document-html'
 
 describe('SVG dos gráficos', () => {
-  it('preserva o desenho legítimo do ECharts', () => {
+  it('preserva o desenho legítimo do ECharts', async () => {
     // Sem isto, o laudo sairia com um buraco no lugar do gráfico — e sem erro
     // nenhum, porque remover é o comportamento normal do sanitizador.
     const svg = sanitizeBody(
@@ -37,14 +37,14 @@ describe('SVG dos gráficos', () => {
     expect(svg).toContain('#2b6cb0')
   })
 
-  it('remove script escondido dentro do SVG', () => {
+  it('remove script escondido dentro do SVG', async () => {
     const svg = sanitizeBody('<svg><script>alert(1)</script><rect /></svg>')
 
     expect(svg.toLowerCase()).not.toContain('<script')
     expect(svg).not.toContain('alert(1)')
   })
 
-  it('remove foreignObject — a porta de volta para HTML arbitrário', () => {
+  it('remove foreignObject — a porta de volta para HTML arbitrário', async () => {
     const svg = sanitizeBody(
       '<svg><foreignObject><iframe src="https://exemplo.test"></iframe></foreignObject></svg>'
     )
@@ -53,7 +53,7 @@ describe('SVG dos gráficos', () => {
     expect(svg.toLowerCase()).not.toContain('<iframe')
   })
 
-  it('remove os elementos de animação', () => {
+  it('remove os elementos de animação', async () => {
     // Os gráficos são gerados com `animation: false`. Um SVG animado no laudo
     // seria capturado pelo printToPDF num estado intermediário qualquer.
     const svg = sanitizeBody(
@@ -66,21 +66,21 @@ describe('SVG dos gráficos', () => {
     expect(svg).not.toContain('animateTransform')
   })
 
-  it('remove handler de evento em elemento SVG', () => {
+  it('remove handler de evento em elemento SVG', async () => {
     const svg = sanitizeBody('<svg><rect onload="alert(1)" onclick="alert(2)" /></svg>')
 
     expect(svg).not.toContain('onload')
     expect(svg).not.toContain('onclick')
   })
 
-  it('recusa javascript: dentro de um link SVG', () => {
+  it('recusa javascript: dentro de um link SVG', async () => {
     const svg = sanitizeBody('<svg><a xlink:href="javascript:alert(1)"><rect /></a></svg>')
     expect(svg).not.toContain('javascript:')
   })
 })
 
 describe('o que já valia continua valendo', () => {
-  it('remove script, iframe e style do corpo', () => {
+  it('remove script, iframe e style do corpo', async () => {
     const html = sanitizeBody(
       '<p>ok</p><script>alert(1)</script><iframe></iframe><style>*{}</style>'
     )
@@ -91,7 +91,7 @@ describe('o que já valia continua valendo', () => {
     expect(html.toLowerCase()).not.toContain('<style')
   })
 
-  it('preserva os links dos documentos do editor', () => {
+  it('preserva os links dos documentos do editor', async () => {
     // Regressão: barrar `href` para fechar o vetor do SVG teria quebrado todo
     // link escrito no editor. Quem barra `javascript:` é a lista de esquemas.
     const html = sanitizeBody('<p><a href="https://exemplo.test">referência</a></p>')
@@ -100,7 +100,7 @@ describe('o que já valia continua valendo', () => {
     expect(html).toContain('referência')
   })
 
-  it('preserva a logo em data URI e os anexos em baremo-file:', () => {
+  it('preserva a logo em data URI e os anexos em baremo-file:', async () => {
     const html = sanitizeBody(
       '<img src="data:image/png;base64,iVBORw0KGgo=" /><img src="baremo-file://abc/x.png" />'
     )
@@ -109,7 +109,7 @@ describe('o que já valia continua valendo', () => {
     expect(html).toContain('baremo-file://abc/x.png')
   })
 
-  it('recusa esquema fora da lista', () => {
+  it('recusa esquema fora da lista', async () => {
     const html = sanitizeBody(
       '<a href="javascript:alert(1)">x</a><a href="file:///etc/passwd">y</a>' +
         '<a href="vbscript:msgbox">z</a>'
@@ -120,7 +120,7 @@ describe('o que já valia continua valendo', () => {
     expect(html).not.toContain('vbscript:')
   })
 
-  it('preserva atributo de valor comum, que não é URI', () => {
+  it('preserva atributo de valor comum, que não é URI', async () => {
     // Regressão real: a expressão de URI do DOMPurify é aplicada ao valor de
     // TODO atributo fora da lista "URI safe", não só aos que carregam URI. Uma
     // lista de esquemas sem alternativa para texto comum descarta `fill`,
@@ -134,7 +134,7 @@ describe('o que já valia continua valendo', () => {
 })
 
 describe('documento montado', () => {
-  it('carrega a CSP da janela de impressão', () => {
+  it('carrega a CSP da janela de impressão', async () => {
     const document = buildPrintDocument({ title: 'Relatório', bodyHtml: '<p>x</p>', css: 'p{}' })
 
     expect(document).toContain(PRINT_CSP)
@@ -144,7 +144,7 @@ describe('documento montado', () => {
     expect(PRINT_CSP).toContain('font-src data:')
   })
 
-  it('escapa o título antes de colocá-lo no documento', () => {
+  it('escapa o título antes de colocá-lo no documento', async () => {
     const document = buildPrintDocument({
       title: '</title><script>alert(1)</script>',
       bodyHtml: '',

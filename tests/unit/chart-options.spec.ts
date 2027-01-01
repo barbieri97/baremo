@@ -20,14 +20,14 @@ import {
   evolutionOption,
   functionRadarOption,
   truncateLabel
-} from '../../src/shared/charts/options'
-import { CLASSIFICATION_LEVELS } from '../../src/shared/domain/levels'
+} from '../../shared/charts/options'
+import { CLASSIFICATION_LEVELS } from '../../shared/domain/levels'
 import type {
   FunctionSummary,
   OverviewAssessment,
   ResultPoint,
   TestGroup
-} from '../../src/shared/contracts/results'
+} from '../../shared/contracts/results'
 
 function point(normalized: number | null, level: 1 | 2 | 3 | 4 | 5 | null): ResultPoint {
   return {
@@ -121,7 +121,7 @@ function gridOf(option: Record<string, unknown>): Record<string, unknown> {
 }
 
 describe('estrutura por tipo', () => {
-  it('bar, line, area e scatter usam eixo cartesiano', () => {
+  it('bar, line, area e scatter usam eixo cartesiano', async () => {
     for (const kind of ['column', 'bar', 'line', 'area', 'scatter'] as const) {
       const option = comparisonOption(group(3), [A], kind, SCREEN) as unknown as Record<
         string,
@@ -133,7 +133,7 @@ describe('estrutura por tipo', () => {
     }
   })
 
-  it('barra horizontal troca os eixos, e não só o tipo da série', () => {
+  it('barra horizontal troca os eixos, e não só o tipo da série', async () => {
     const vertical = comparisonOption(group(3), [A], 'column', SCREEN) as unknown as Record<
       string,
       unknown
@@ -148,7 +148,7 @@ describe('estrutura por tipo', () => {
     expect((horizontal.xAxis as { type: string }).type).toBe('value')
   })
 
-  it('pizza não tem eixo nem grid — é outra forma de opção', () => {
+  it('pizza não tem eixo nem grid — é outra forma de opção', async () => {
     const option = comparisonOption(group(3), [A], 'pie', SCREEN) as unknown as Record<
       string,
       unknown
@@ -160,7 +160,7 @@ describe('estrutura por tipo', () => {
     expect((option.series as { type: string }[])[0]!.type).toBe('pie')
   })
 
-  it('radar exige o componente radar com indicadores', () => {
+  it('radar exige o componente radar com indicadores', async () => {
     const option = comparisonOption(group(3), [A], 'radar', SCREEN) as unknown as Record<
       string,
       unknown
@@ -171,7 +171,7 @@ describe('estrutura por tipo', () => {
     expect((option.radar as { indicator: unknown[] }).indicator).toHaveLength(3)
   })
 
-  it('cobre todo tipo anunciado na UI', () => {
+  it('cobre todo tipo anunciado na UI', async () => {
     // Um tipo no seletor sem ramo no construtor viraria um cartão vazio.
     for (const { kind } of CHART_KINDS) {
       const option = comparisonOption(group(3), [A], kind, SCREEN) as unknown as Record<
@@ -185,7 +185,7 @@ describe('estrutura por tipo', () => {
 })
 
 describe('forPrint — a mitigação da medição de texto do SSR', () => {
-  it('desliga a animação', () => {
+  it('desliga a animação', async () => {
     for (const { kind } of CHART_KINDS) {
       const option = comparisonOption(group(3), [A], kind, PRINT) as unknown as Record<
         string,
@@ -195,7 +195,7 @@ describe('forPrint — a mitigação da medição de texto do SSR', () => {
     }
   })
 
-  it('usa margens fixas, nunca containLabel', () => {
+  it('usa margens fixas, nunca containLabel', async () => {
     // `containLabel` faz o ECharts medir o texto para decidir a margem, e é
     // essa medida que não é confiável sem canvas.
     for (const kind of ['column', 'bar', 'line'] as const) {
@@ -205,7 +205,7 @@ describe('forPrint — a mitigação da medição de texto do SSR', () => {
     }
   })
 
-  it('não esconde categoria: interval 0 no eixo', () => {
+  it('não esconde categoria: interval 0 no eixo', async () => {
     const option = comparisonOption(group(9), [A], 'column', PRINT) as unknown as Record<
       string,
       unknown
@@ -217,7 +217,7 @@ describe('forPrint — a mitigação da medição de texto do SSR', () => {
     expect(axis.axisLabel.rotate).toBeGreaterThan(0)
   })
 
-  it('não declara tooltip — a janela de impressão não executa script', () => {
+  it('não declara tooltip — a janela de impressão não executa script', async () => {
     for (const { kind } of CHART_KINDS) {
       const option = comparisonOption(group(3), [A], kind, PRINT) as unknown as Record<
         string,
@@ -227,7 +227,7 @@ describe('forPrint — a mitigação da medição de texto do SSR', () => {
     }
   })
 
-  it('na tela, ao contrário, mantém animação e tooltip', () => {
+  it('na tela, ao contrário, mantém animação e tooltip', async () => {
     const option = comparisonOption(group(3), [A], 'column', SCREEN) as unknown as Record<
       string,
       unknown
@@ -238,7 +238,7 @@ describe('forPrint — a mitigação da medição de texto do SSR', () => {
 })
 
 describe('cor', () => {
-  it('com uma avaliação, a barra recebe a cor do nível do resultado', () => {
+  it('com uma avaliação, a barra recebe a cor do nível do resultado', async () => {
     const option = comparisonOption(group(3), [A], 'column', SCREEN) as unknown as Record<
       string,
       unknown
@@ -249,7 +249,7 @@ describe('cor', () => {
     expect(typeof series.itemStyle.color).toBe('function')
   })
 
-  it('com duas avaliações, a cor passa a identificar a avaliação', () => {
+  it('com duas avaliações, a cor passa a identificar a avaliação', async () => {
     // A pergunta muda de "quais caíram?" para "o que mudou?", e colorir por
     // nível apagaria a segunda leitura.
     const option = comparisonOption(group(3), [A, B], 'column', SCREEN) as unknown as Record<
@@ -265,7 +265,7 @@ describe('cor', () => {
 })
 
 describe('faixa esperada', () => {
-  it('entra como markArea da primeira série quando pedida', () => {
+  it('entra como markArea da primeira série quando pedida', async () => {
     const option = comparisonOption(group(3), [A], 'column', {
       forPrint: false,
       showNormBand: true
@@ -274,7 +274,7 @@ describe('faixa esperada', () => {
     expect((option.series as { markArea?: unknown }[])[0]!.markArea).toBeDefined()
   })
 
-  it('fica de fora quando não pedida', () => {
+  it('fica de fora quando não pedida', async () => {
     const option = comparisonOption(group(3), [A], 'column', SCREEN) as unknown as Record<
       string,
       unknown
@@ -284,14 +284,14 @@ describe('faixa esperada', () => {
 })
 
 describe('radar do panorama', () => {
-  it('usa a régua de nível, de 1 a 5', () => {
+  it('usa a régua de nível, de 1 a 5', async () => {
     const option = functionRadarOption(FUNCTIONS, SCREEN) as unknown as Record<string, unknown>
     const radar = option.radar as { indicator: { min: number; max: number }[] }
 
     expect(radar.indicator[0]).toMatchObject({ min: 1, max: 5 })
   })
 
-  it('deixa de fora a função sem nível, em vez de plotá-la como zero', () => {
+  it('deixa de fora a função sem nível, em vez de plotá-la como zero', async () => {
     // Plotar como zero afirmaria "muito rebaixado" sobre uma função que
     // ninguém classificou.
     const option = functionRadarOption(FUNCTIONS, SCREEN) as unknown as Record<string, unknown>
@@ -301,7 +301,7 @@ describe('radar do panorama', () => {
     expect(radar.indicator[0]!.name).toBe('Memória')
   })
 
-  it('pinta os anéis com as cores da escala', () => {
+  it('pinta os anéis com as cores da escala', async () => {
     const option = functionRadarOption(FUNCTIONS, SCREEN) as unknown as Record<string, unknown>
     const radar = option.radar as { splitArea: { areaStyle: { color: string[] } } }
 
@@ -310,14 +310,14 @@ describe('radar do panorama', () => {
 })
 
 describe('evolução', () => {
-  it('transpõe: as datas viram o eixo e cada subteste vira uma linha', () => {
+  it('transpõe: as datas viram o eixo e cada subteste vira uma linha', async () => {
     const option = evolutionOption(group(3), [A, B], SCREEN) as unknown as Record<string, unknown>
 
     expect((option.xAxis as { data: string[] }).data).toEqual(['10/03/2026', '10/08/2026'])
     expect(option.series as unknown[]).toHaveLength(3)
   })
 
-  it('não liga os pontos por cima de uma lacuna', () => {
+  it('não liga os pontos por cima de uma lacuna', async () => {
     // Uma lacuna é um subteste não aplicado naquela avaliação. Ligar os pontos
     // desenharia uma evolução que não foi medida.
     const option = evolutionOption(group(2), [A, B], SCREEN) as unknown as Record<string, unknown>
@@ -328,11 +328,11 @@ describe('evolução', () => {
 })
 
 describe('truncateLabel', () => {
-  it('deixa passar o que cabe', () => {
+  it('deixa passar o que cabe', async () => {
     expect(truncateLabel('Dígitos', 20)).toBe('Dígitos')
   })
 
-  it('corta com reticências no limite', () => {
+  it('corta com reticências no limite', async () => {
     const cut = truncateLabel('Raciocínio matricial completo', 12)
     expect(cut).toHaveLength(12)
     expect(cut.endsWith('…')).toBe(true)

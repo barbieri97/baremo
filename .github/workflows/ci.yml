@@ -5,105 +5,57 @@ on:
     branches: ['**']
   pull_request:
 
-# Nenhuma chave real de API em ponto algum do CI (§15.1). O SDK do Gemini nunca
-# é chamado de verdade: os testes exercitam o orquestrador com o módulo desligado
-# e as tools contra um banco local.
+# Nenhuma chave de IA no CI: os testes usam um servidor falso da Gateway.
 env:
   CI: 'true'
-  # O postinstall do onnxruntime-node baixa, no Linux x64, os binários de GPU
-  # (CUDA 12 e TensorRT, centenas de MB). O app roda o modelo de busca só na
-  # CPU, cujo binário já vem no pacote; sem isto, o AppImage da v0.16.0 saiu
-  # com 427 MB em vez de ~190 MB.
+  # Sem isto, o onnxruntime baixa centenas de MB de binários de GPU.
   ONNXRUNTIME_NODE_INSTALL: skip
 
 jobs:
   verificacao:
-    name: Lint, tipos e testes
+    name: Lint, tipos, testes e navegador
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: pgvector/pgvector:pg18
+        env:
+          POSTGRES_USER: baremo
+          POSTGRES_PASSWORD: teste
+          POSTGRES_DB: baremo
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U baremo" --health-interval 5s
+          --health-timeout 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgres://baremo:teste@127.0.0.1:5432/baremo
 
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
-          node-version: 22
+          node-version: 24
           cache: npm
-
-      - name: Instalar dependências
-        run: npm ci
-
-      - name: Baixar o binário do Electron
-        # Desde o Electron 44, o `npm ci` não baixa mais o binário: o download
-        # acontece no primeiro `require('electron')`. Nos testes, vários workers
-        # do vitest fazem esse require ao mesmo tempo e os downloads colidem no
-        # mesmo diretório (`File exists`), o que derrubou a release v0.16.0 no
-        # Linux e no macOS. Baixar uma vez, aqui, elimina a corrida.
-        run: node node_modules/electron/install.js
-
-      - name: ESLint
-        # Inclui a regra que impede o módulo de IA de importar os repositórios
-        # gerais — camada 2 do isolamento por paciente (§10.5).
-        run: npm run lint
-
-      - name: Verificação de tipos
-        run: npm run typecheck
-
-      - name: Testes de unidade e gates de segurança
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - name: Testes de unidade e de segurança
         run: npm test
-
-      - name: Build
-        run: npm run build
-
-      - name: Testes E2E (Playwright for Electron)
-        # xvfb porque o Electron precisa de um display; a flag --no-sandbox fica
-        # no próprio teste, por conta do contêiner.
-        run: xvfb-run -a npm run test:e2e
-
-      - name: Anexar relatório do E2E em caso de falha
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Caminho principal no navegador
+        run: npm run test:e2e
+        env:
+          DATABASE_URL: postgres://baremo:teste@127.0.0.1:5432/baremo
+      - uses: actions/upload-artifact@v4
         if: failure()
-        uses: actions/upload-artifact@v4
         with:
           name: playwright-report
-          path: |
-            playwright-report/
-            test-results/
+          path: test-results/
           retention-days: 7
 
-  build-multiplataforma:
-    name: Build de verificação (${{ matrix.os }})
-    needs: verificacao
-    runs-on: ${{ matrix.os }}
-
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [macos-latest, windows-latest]
-
+  imagem:
+    name: Imagem Docker
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Instalar dependências
-        run: npm ci
-
-      - name: Baixar o binário do Electron
-        # Desde o Electron 44, o `npm ci` não baixa mais o binário: o download
-        # acontece no primeiro `require('electron')`. Nos testes, vários workers
-        # do vitest fazem esse require ao mesmo tempo e os downloads colidem no
-        # mesmo diretório (`File exists`), o que derrubou a release v0.16.0 no
-        # Linux e no macOS. Baixar uma vez, aqui, elimina a corrida.
-        run: node node_modules/electron/install.js
-
-      - name: Verificação de tipos
-        run: npm run typecheck
-
-      - name: Testes de unidade e gates de segurança
-        run: npm test
-
-      - name: Build
-        # Confirma que main, preload e renderer compilam nos três sistemas.
-        run: npm run build
+      - run: docker build -t baremo-web .

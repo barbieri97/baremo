@@ -3,19 +3,19 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { chunkPages } from '../../src/main/services/knowledge/chunk'
+import { chunkPages } from '../../server/services/knowledge/chunk'
 
 const sentence = (n: number): string => `Frase número ${n} sobre o procedimento de aplicação.`
 
 describe('chunkPages', () => {
-  it('mantém texto curto num único trecho, com a página de origem', () => {
+  it('mantém texto curto num único trecho, com a página de origem', async () => {
     const chunks = chunkPages([{ page: 3, text: 'Primeiro parágrafo.\n\nSegundo parágrafo.' }])
     expect(chunks).toEqual([
       { ordinal: 0, page: 3, text: 'Primeiro parágrafo.\n\nSegundo parágrafo.' }
     ])
   })
 
-  it('respeita o tamanho máximo e repete o fim do trecho anterior no seguinte', () => {
+  it('respeita o tamanho máximo e repete o fim do trecho anterior no seguinte', async () => {
     const paragraphs = Array.from({ length: 40 }, (_, i) => sentence(i)).join('\n\n')
     const chunks = chunkPages([{ page: 1, text: paragraphs }], { maxChars: 300, overlapChars: 60 })
 
@@ -33,7 +33,7 @@ describe('chunkPages', () => {
     }
   })
 
-  it('não deixa a sobreposição atravessar páginas', () => {
+  it('não deixa a sobreposição atravessar páginas', async () => {
     const chunks = chunkPages([
       { page: 1, text: 'Conteúdo da página um.' },
       { page: 2, text: 'Conteúdo da página dois.' }
@@ -44,7 +44,7 @@ describe('chunkPages', () => {
     ])
   })
 
-  it('quebra parágrafo gigante por frase e junta a hifenização de fim de linha', () => {
+  it('quebra parágrafo gigante por frase e junta a hifenização de fim de linha', async () => {
     const long = Array.from({ length: 30 }, (_, i) => sentence(i)).join(' ')
     const chunks = chunkPages([{ page: null, text: `neuro-\npsicologia. ${long}` }], {
       maxChars: 400,
@@ -56,7 +56,7 @@ describe('chunkPages', () => {
     expect(chunks.every((chunk) => chunk.text.length <= 402)).toBe(true)
   })
 
-  it('ignora páginas vazias', () => {
+  it('ignora páginas vazias', async () => {
     expect(chunkPages([{ page: 1, text: '   \n\n ' }])).toEqual([])
   })
 })

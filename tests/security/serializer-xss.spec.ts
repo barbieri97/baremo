@@ -11,9 +11,9 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { safeHref, safeImageSource, serializeDocument } from '../../src/main/pdf/serialize'
-import type { SerializeContext } from '../../src/main/pdf/serialize'
-import { escapeHtml } from '../../src/main/pdf/html'
+import { safeHref, safeImageSource, serializeDocument } from '../../server/pdf/serialize'
+import type { SerializeContext } from '../../server/pdf/serialize'
+import { escapeHtml } from '../../server/pdf/html'
 
 const context: SerializeContext = {
   resolveToken: (token) => (token === 'paciente.nome' ? 'Maria da Silva' : null),
@@ -31,14 +31,14 @@ function paragraph(...content: unknown[]): unknown {
 }
 
 describe('escape de texto', () => {
-  it('escapa marcação em texto colado', () => {
+  it('escapa marcação em texto colado', async () => {
     const html = serialize(paragraph({ type: 'text', text: '<script>alert(1)</script>' }))
 
     expect(html).not.toContain('<script>')
     expect(html).toContain('&lt;script&gt;')
   })
 
-  it('escapa aspas e e-comercial', () => {
+  it('escapa aspas e e-comercial', async () => {
     const html = serialize(paragraph({ type: 'text', text: `" & ' < >` }))
 
     expect(html).toContain('&quot;')
@@ -47,12 +47,12 @@ describe('escape de texto', () => {
     expect(html).not.toMatch(/<(?!\/?p)/)
   })
 
-  it('escapa tentativa de fechar atributo e injetar handler', () => {
+  it('escapa tentativa de fechar atributo e injetar handler', async () => {
     const html = serialize(paragraph({ type: 'text', text: '" onerror="alert(1)' }))
     expect(html).not.toContain('onerror="alert(1)"')
   })
 
-  it('escapa texto dentro de bloco de código', () => {
+  it('escapa texto dentro de bloco de código', async () => {
     const html = serialize({
       type: 'doc',
       content: [
@@ -68,7 +68,7 @@ describe('escape de texto', () => {
 })
 
 describe('allowlist de nós', () => {
-  it('descarta nó desconhecido inteiro, com a subárvore', () => {
+  it('descarta nó desconhecido inteiro, com a subárvore', async () => {
     const html = serialize({
       type: 'doc',
       content: [
@@ -83,7 +83,7 @@ describe('allowlist de nós', () => {
     expect(html).not.toContain('conteúdo malicioso')
   })
 
-  it('descarta nó forjado que imita um elemento HTML', () => {
+  it('descarta nó forjado que imita um elemento HTML', async () => {
     const html = serialize({
       type: 'doc',
       content: [{ type: 'iframe', attrs: { src: 'https://exemplo.com' } }]
@@ -91,7 +91,7 @@ describe('allowlist de nós', () => {
     expect(html).toBe('')
   })
 
-  it('mantém os nós conhecidos ao redor de um desconhecido', () => {
+  it('mantém os nós conhecidos ao redor de um desconhecido', async () => {
     const html = serialize({
       type: 'doc',
       content: [
@@ -106,7 +106,7 @@ describe('allowlist de nós', () => {
     expect(html).not.toContain('objectNode')
   })
 
-  it('limita o nível de heading ao intervalo válido', () => {
+  it('limita o nível de heading ao intervalo válido', async () => {
     const html = serialize({
       type: 'doc',
       content: [{ type: 'heading', attrs: { level: 99 }, content: [{ type: 'text', text: 'T' }] }]
@@ -114,7 +114,7 @@ describe('allowlist de nós', () => {
     expect(html).toMatch(/<h2>/)
   })
 
-  it('ignora alinhamento fora da allowlist', () => {
+  it('ignora alinhamento fora da allowlist', async () => {
     const html = serialize({
       type: 'doc',
       content: [
@@ -130,7 +130,7 @@ describe('allowlist de nós', () => {
 })
 
 describe('allowlist de marcas', () => {
-  it('descarta a marca desconhecida mas preserva o texto', () => {
+  it('descarta a marca desconhecida mas preserva o texto', async () => {
     const html = serialize(
       paragraph({
         type: 'text',
@@ -144,16 +144,14 @@ describe('allowlist de marcas', () => {
     expect(html).not.toContain('onclick')
   })
 
-  it('aplica as marcas conhecidas', () => {
-    const html = serialize(
-      paragraph({ type: 'text', text: 'negrito', marks: [{ type: 'bold' }] })
-    )
+  it('aplica as marcas conhecidas', async () => {
+    const html = serialize(paragraph({ type: 'text', text: 'negrito', marks: [{ type: 'bold' }] }))
     expect(html).toContain('<strong>negrito</strong>')
   })
 })
 
 describe('links', () => {
-  it('bloqueia javascript: e mantém o texto', () => {
+  it('bloqueia javascript: e mantém o texto', async () => {
     const html = serialize(
       paragraph({
         type: 'text',
@@ -167,7 +165,7 @@ describe('links', () => {
     expect(html).toContain('clique aqui')
   })
 
-  it('bloqueia data: em href', () => {
+  it('bloqueia data: em href', async () => {
     const html = serialize(
       paragraph({
         type: 'text',
@@ -178,25 +176,25 @@ describe('links', () => {
     expect(html).not.toContain('<a ')
   })
 
-  it('bloqueia esquemas exóticos', () => {
+  it('bloqueia esquemas exóticos', async () => {
     for (const href of ['vbscript:msgbox(1)', 'file:///etc/passwd', 'about:blank']) {
       expect(safeHref(href)).toBeNull()
     }
   })
 
-  it('bloqueia javascript: com espaços e caixa alternada', () => {
+  it('bloqueia javascript: com espaços e caixa alternada', async () => {
     expect(safeHref('JaVaScRiPt:alert(1)')).toBeNull()
     expect(safeHref('  javascript:alert(1)')).toBeNull()
   })
 
-  it('aceita os protocolos da allowlist', () => {
+  it('aceita os protocolos da allowlist', async () => {
     expect(safeHref('https://exemplo.com/a')).toBe('https://exemplo.com/a')
     expect(safeHref('mailto:a@b.com')).toBe('mailto:a@b.com')
   })
 })
 
 describe('imagens', () => {
-  it('recusa src com javascript:', () => {
+  it('recusa src com javascript:', async () => {
     const html = serialize({
       type: 'doc',
       content: [{ type: 'image', attrs: { src: 'javascript:alert(1)' } }]
@@ -204,24 +202,24 @@ describe('imagens', () => {
     expect(html).toBe('')
   })
 
-  it('recusa data: que não seja imagem', () => {
+  it('recusa data: que não seja imagem', async () => {
     expect(safeImageSource('data:text/html;base64,PHNjcmlwdD4=')).toBeNull()
   })
 
-  it('recusa imagem remota — a janela de impressão não tem rede', () => {
+  it('recusa imagem remota — a janela de impressão não tem rede', async () => {
     expect(safeImageSource('https://exemplo.com/a.png')).toBeNull()
   })
 
-  it('aceita anexo do próprio app', () => {
+  it('aceita anexo do próprio app', async () => {
     expect(safeImageSource('baremo-file://abc/')).toBe('baremo-file://abc/')
   })
 
-  it('aceita data: de imagem', () => {
+  it('aceita data: de imagem', async () => {
     const source = 'data:image/png;base64,iVBORw0KGgo='
     expect(safeImageSource(source)).toBe(source)
   })
 
-  it('escapa o texto alternativo', () => {
+  it('escapa o texto alternativo', async () => {
     const html = serialize({
       type: 'doc',
       content: [
@@ -237,7 +235,7 @@ describe('imagens', () => {
 })
 
 describe('atributos reconstruídos, nunca copiados', () => {
-  it('recusa família de fonte fora da allowlist', () => {
+  it('recusa família de fonte fora da allowlist', async () => {
     const html = serialize(
       paragraph({
         type: 'text',
@@ -249,7 +247,7 @@ describe('atributos reconstruídos, nunca copiados', () => {
     expect(html).toBe('<p>x</p>')
   })
 
-  it('recusa cor que não seja hexadecimal', () => {
+  it('recusa cor que não seja hexadecimal', async () => {
     const html = serialize(
       paragraph({
         type: 'text',
@@ -260,7 +258,7 @@ describe('atributos reconstruídos, nunca copiados', () => {
     expect(html).toBe('<p>x</p>')
   })
 
-  it('limita colspan e rowspan a valores plausíveis', () => {
+  it('limita colspan e rowspan a valores plausíveis', async () => {
     const html = serialize({
       type: 'doc',
       content: [
@@ -288,12 +286,12 @@ describe('atributos reconstruídos, nunca copiados', () => {
 })
 
 describe('tokens de variável', () => {
-  it('resolve o token localmente', () => {
+  it('resolve o token localmente', async () => {
     const html = serialize(paragraph({ type: 'variable', attrs: { token: 'paciente.nome' } }))
     expect(html).toContain('Maria da Silva')
   })
 
-  it('escapa o valor resolvido do token', () => {
+  it('escapa o valor resolvido do token', async () => {
     const injecting: SerializeContext = {
       ...context,
       resolveToken: () => '<script>alert(1)</script>'
@@ -305,35 +303,35 @@ describe('tokens de variável', () => {
     expect(html).not.toContain('<script>')
   })
 
-  it('mostra o token não resolvido em vez de sumir com ele', () => {
+  it('mostra o token não resolvido em vez de sumir com ele', async () => {
     const html = serialize(paragraph({ type: 'variable', attrs: { token: 'inexistente.campo' } }))
     expect(html).toContain('{{inexistente.campo}}')
   })
 })
 
 describe('entradas degeneradas', () => {
-  it('trata documento nulo', () => {
+  it('trata documento nulo', async () => {
     expect(serialize(null)).toBe('')
     expect(serialize(undefined)).toBe('')
   })
 
-  it('trata JSON que não é um documento', () => {
+  it('trata JSON que não é um documento', async () => {
     expect(serialize({ foo: 'bar' })).toBe('')
     expect(serialize([1, 2, 3])).toBe('')
     expect(serialize('texto solto')).toBe('')
   })
 
-  it('trata conteúdo com nós nulos', () => {
+  it('trata conteúdo com nós nulos', async () => {
     expect(() => serialize({ type: 'doc', content: [null, undefined] })).not.toThrow()
   })
 })
 
 describe('escapeHtml', () => {
-  it('cobre os cinco caracteres perigosos', () => {
+  it('cobre os cinco caracteres perigosos', async () => {
     expect(escapeHtml(`<>&"'`)).toBe('&lt;&gt;&amp;&quot;&#39;')
   })
 
-  it('trata null e undefined como string vazia', () => {
+  it('trata null e undefined como string vazia', async () => {
     expect(escapeHtml(null)).toBe('')
     expect(escapeHtml(undefined)).toBe('')
   })

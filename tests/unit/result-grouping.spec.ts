@@ -8,7 +8,7 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { groupResultsByTree } from '@shared/domain/result-grouping'
+import { groupResultsByTree } from '../../shared/domain/result-grouping'
 
 interface Node {
   id: string
@@ -49,13 +49,13 @@ function group(rows: Row[], orphanName = 'Sem função cognitiva associada') {
 }
 
 describe('groupResultsByTree', () => {
-  it('poda os ramos sem nenhum resultado', () => {
+  it('poda os ramos sem nenhum resultado', async () => {
     const groups = group([{ id: 'r1', nodeId: 'atencao' }])
 
     expect(groups.map((entry) => entry.id)).toEqual(['atencao'])
   })
 
-  it('mantém o pai sem resultados próprios quando uma filha tem', () => {
+  it('mantém o pai sem resultados próprios quando uma filha tem', async () => {
     const groups = group([
       { id: 'r1', nodeId: 'cognitivo' },
       { id: 'r2', nodeId: 'linguagem' }
@@ -68,7 +68,7 @@ describe('groupResultsByTree', () => {
     expect(raiz.children.map((child) => child.id)).toEqual(['cognitivo', 'linguagem'])
   })
 
-  it('conta a subárvore em total e só o que é direto em rows', () => {
+  it('conta a subárvore em total e só o que é direto em rows', async () => {
     const groups = group([
       { id: 'r1', nodeId: 'desenvolvimento' },
       { id: 'r2', nodeId: 'cognitivo' },
@@ -81,7 +81,7 @@ describe('groupResultsByTree', () => {
     expect(raiz.children.map((child) => child.total)).toEqual([1, 1])
   })
 
-  it('preserva a ordem de entrada das linhas dentro do nó', () => {
+  it('preserva a ordem de entrada das linhas dentro do nó', async () => {
     const groups = group([
       { id: 'r2', nodeId: 'atencao' },
       { id: 'r1', nodeId: 'atencao' }
@@ -90,7 +90,7 @@ describe('groupResultsByTree', () => {
     expect(groups[0]!.rows.map((row) => row.id)).toEqual(['r2', 'r1'])
   })
 
-  it('respeita a ordem do catálogo, e não a dos resultados', () => {
+  it('respeita a ordem do catálogo, e não a dos resultados', async () => {
     const groups = group([
       { id: 'r1', nodeId: 'sustentada' },
       { id: 'r2', nodeId: 'linguagem' },
@@ -101,7 +101,7 @@ describe('groupResultsByTree', () => {
     expect(groups[0]!.children.map((child) => child.id)).toEqual(['cognitivo', 'linguagem'])
   })
 
-  it('leva ao balde final o que não tem nó, e o mantém por último', () => {
+  it('leva ao balde final o que não tem nó, e o mantém por último', async () => {
     const groups = group([
       { id: 'r1', nodeId: null },
       { id: 'r2', nodeId: 'apagado' },
@@ -115,13 +115,13 @@ describe('groupResultsByTree', () => {
     expect(orfaos.children).toEqual([])
   })
 
-  it('não cria o balde quando não há órfãos', () => {
+  it('não cria o balde quando não há órfãos', async () => {
     const groups = group([{ id: 'r1', nodeId: 'atencao' }])
 
     expect(groups.some((entry) => entry.id === null)).toBe(false)
   })
 
-  it('usa labelOf quando o nome cru não basta', () => {
+  it('usa labelOf quando o nome cru não basta', async () => {
     const comSigla: Node[] = [
       { id: 'bv', parentId: null, order: 0, name: 'Bateria', acronym: 'BV' }
     ]
@@ -139,7 +139,7 @@ describe('groupResultsByTree', () => {
     expect(groups[0]!.name).toBe('Bateria (BV)')
   })
 
-  it('devolve lista vazia quando não há resultado nenhum', () => {
+  it('devolve lista vazia quando não há resultado nenhum', async () => {
     expect(group([])).toEqual([])
   })
 })

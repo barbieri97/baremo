@@ -12,20 +12,20 @@
  */
 
 import { describe, expect, it } from 'vitest'
-import { CHART_SIZE, renderChartSvg } from '../../src/main/pdf/charts'
+import { CHART_SIZE, renderChartSvg } from '../../server/pdf/charts'
 import {
   CHART_KINDS,
   comparisonOption,
   evolutionOption,
   functionRadarOption
-} from '../../src/shared/charts/options'
-import type { ChartKind } from '../../src/shared/charts/options'
+} from '../../shared/charts/options'
+import type { ChartKind } from '../../shared/charts/options'
 import type {
   FunctionSummary,
   OverviewAssessment,
   ResultPoint,
   TestGroup
-} from '../../src/shared/contracts/results'
+} from '../../shared/contracts/results'
 
 function point(overrides: Partial<ResultPoint>): ResultPoint {
   return {
@@ -143,7 +143,7 @@ function isSvg(markup: string): boolean {
 }
 
 describe('renderChartSvg — sem DOM, sem canvas', () => {
-  it('renderiza cada tipo de gráfico oferecido na UI', () => {
+  it('renderiza cada tipo de gráfico oferecido na UI', async () => {
     // Se um tipo novo entrar em CHART_KINDS e não sobreviver ao SSR, o laudo
     // sairia com um buraco onde deveria estar o gráfico. Este laço é a trava.
     for (const { kind } of CHART_KINDS) {
@@ -156,13 +156,13 @@ describe('renderChartSvg — sem DOM, sem canvas', () => {
     }
   })
 
-  it('renderiza o radar do panorama por função', () => {
+  it('renderiza o radar do panorama por função', async () => {
     const svg = renderChartSvg(functionRadarOption(FUNCTIONS, PRINT), CHART_SIZE.radar)
     expect(isSvg(svg)).toBe(true)
     expect(svg).toContain('Memória')
   })
 
-  it('renderiza a evolução entre duas avaliações', () => {
+  it('renderiza a evolução entre duas avaliações', async () => {
     const svg = renderChartSvg(
       evolutionOption(GROUP, [ASSESSMENT_A, ASSESSMENT_B], PRINT),
       CHART_SIZE.evolution
@@ -171,7 +171,7 @@ describe('renderChartSvg — sem DOM, sem canvas', () => {
     expect(svg).toContain('10/03/2026')
   })
 
-  it('desenha a faixa esperada quando pedida', () => {
+  it('desenha a faixa esperada quando pedida', async () => {
     const withBand = renderChartSvg(
       comparisonOption(GROUP, [ASSESSMENT_A], 'column', { forPrint: true, showNormBand: true }),
       CHART_SIZE.comparison
@@ -179,7 +179,7 @@ describe('renderChartSvg — sem DOM, sem canvas', () => {
     expect(withBand).toContain('Faixa esperada')
   })
 
-  it('não emite animação para dentro do PDF', () => {
+  it('não emite animação para dentro do PDF', async () => {
     // A janela de impressão não executa script, mas o SVG do ECharts carrega
     // animação por CSS — que apareceria como um estado intermediário congelado
     // na hora em que o `printToPDF` captura a página.
@@ -191,12 +191,12 @@ describe('renderChartSvg — sem DOM, sem canvas', () => {
     expect(svg).not.toContain('@keyframes')
   })
 
-  it('não emite script — o SVG entra inline no HTML do laudo', () => {
+  it('não emite script — o SVG entra inline no HTML do laudo', async () => {
     const svg = renderChartSvg(functionRadarOption(FUNCTIONS, PRINT), CHART_SIZE.radar)
     expect(svg.toLowerCase()).not.toContain('<script')
   })
 
-  it('trunca rótulo longo em vez de deixar o layout decidir', () => {
+  it('trunca rótulo longo em vez de deixar o layout decidir', async () => {
     // Em SSR a medição de texto do zrender não conhece a fonte real: quem corta
     // é o nosso código, por contagem de caracteres, que é previsível.
     const svg = renderChartSvg(
@@ -207,7 +207,7 @@ describe('renderChartSvg — sem DOM, sem canvas', () => {
     expect(svg).toContain('…')
   })
 
-  it('aguenta um teste sem nenhum valor normalizado', () => {
+  it('aguenta um teste sem nenhum valor normalizado', async () => {
     const empty: TestGroup = {
       ...GROUP,
       entries: GROUP.entries.map((entry) => ({

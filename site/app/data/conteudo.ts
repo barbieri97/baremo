@@ -53,11 +53,11 @@ export const FUNCIONALIDADES: Funcionalidade[] = [
     camera: { u: 0.58, v: 0.6, largura: 0.6, guinada: -8, inclinacao: 0 }
   },
   {
-    titulo: 'Dados no computador',
+    titulo: 'Cada conta com os seus dados',
     texto:
-      'O prontuário fica na sua máquina. O assistente de IA é opcional e vem desligado; quando ligado, envia dados a um provedor externo.',
+      'O que você cadastra fica separado das outras contas. O assistente de IA é opcional e vem desligado; quando ligado, envia dados a um provedor externo.',
     tela: '01-pacientes',
-    alt: 'Lista de pacientes fictícios. No rodapé do menu, o aviso: IA desligada, nenhum dado sai deste computador.',
+    alt: 'Lista de pacientes fictícios. No rodapé do menu, o aviso de que a IA está desligada.',
     recorte: [520, 240],
     camera: { u: 0.33, v: 0.66, largura: 0.76, guinada: 10, inclinacao: 0 }
   }
@@ -75,12 +75,12 @@ export const PERGUNTAS = [
   ['As tabelas normativas vêm incluídas?', 'Não. Você cadastra as dos manuais que possui.'],
   [
     'Onde ficam os dados?',
-    'No seu computador, sem cifra própria. Ative a criptografia de disco do sistema.'
+    'No servidor onde o Baremo está instalado, separados por conta. Quem administra o servidor tem acesso técnico ao banco.'
   ],
   ['A IA é obrigatória?', 'Não. Todo o restante funciona sem ela.'],
   [
     'Posso assinar o laudo no app?',
     'Não. Exporte o PDF e assine no gov.br ou no Assinador ITI.'
   ],
-  ['Funciona no celular?', 'Não. É um aplicativo para computador.']
+  ['Funciona no celular?', 'Sim, pelo navegador. Para redigir documentos, prefira o computador.']
 ] as const
