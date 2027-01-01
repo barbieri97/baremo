@@ -1,14 +1,11 @@
 <script setup lang="ts">
-/**
- * Anexos do prontuário (spec §8).
- *
- * O drag-and-drop usa `webUtils.getPathForFile` exposto pelo preload — `File.path`
- * não existe mais no Electron (§8.4). O caminho obtido segue direto para o
- * processo principal, que valida tipo real por magic number e copia por stream.
- * Depois disso o renderer só trafega IDs.
- */
+/** Arquivos do prontuário. O servidor confere o tipo real pelo conteúdo. */
 import { computed, onMounted, ref } from 'vue'
-import { api, pathForFile } from '../api'
+import { api, download, errorMessage, upload } from '../api'
+import { formatSize } from '../util/format'
+import { Paperclip } from 'lucide-vue-next'
+import FileButton from './FileButton.vue'
+import BaseProgress from './BaseProgress.vue'
 import { useAppStore } from '../stores/app'
 import BaseButton from './BaseButton.vue'
 import BaseDialog from './BaseDialog.vue'
@@ -60,54 +57,33 @@ async function load(): Promise<void> {
 
 onMounted(load)
 
-function reportIngest(result: {
-  added: unknown[]
-  rejected: { name: string; reason: string }[]
-}): void {
-  if (result.added.length > 0) {
-    appStore.notify('success', `${result.added.length} arquivo(s) anexado(s).`)
-  }
-  for (const rejected of result.rejected) {
-    appStore.notify('warning', `${rejected.name}: ${rejected.reason}`)
-  }
-}
+const ACCEPT = '.pdf,.png,.jpg,.jpeg,.webp,.docx,.xlsx,.csv,.txt,.mp3,.m4a,.wav,.mp4'
+const sending = ref<{ name: string; percent: number } | null>(null)
 
-async function pickFiles(): Promise<void> {
-  try {
-    const result = await api('attachments:pickAndAdd', {
-      patientId: props.patientId,
-      assessmentId: props.assessmentId
-    })
-    reportIngest(result)
+async function sendFiles(files: File[]): Promise<void> {
+  let added = 0
+  for (const file of files) {
+    sending.value = { name: file.name, percent: 0 }
+    try {
+      await upload('/api/anexos', file, {
+        query: { paciente: props.patientId, avaliacao: props.assessmentId },
+        onProgress: (percent) => (sending.value = { name: file.name, percent })
+      })
+      added++
+    } catch (error) {
+      appStore.notify('error', `${file.name}: ${errorMessage(error)}`)
+    }
+  }
+  sending.value = null
+  if (added > 0) {
+    appStore.notify('success', `${added} arquivo(s) anexado(s).`)
     await load()
-  } catch (error) {
-    appStore.notifyError(error)
   }
 }
 
 async function onDrop(event: DragEvent): Promise<void> {
   dragging.value = false
-
-  const files = [...(event.dataTransfer?.files ?? [])]
-  if (files.length === 0) return
-
-  try {
-    const paths = files.map(pathForFile).filter((path) => path.length > 0)
-    if (paths.length === 0) {
-      appStore.notify('warning', 'Não foi possível ler os arquivos arrastados.')
-      return
-    }
-
-    const result = await api('attachments:addFromPaths', {
-      patientId: props.patientId,
-      assessmentId: props.assessmentId,
-      paths
-    })
-    reportIngest(result)
-    await load()
-  } catch (error) {
-    appStore.notifyError(error)
-  }
+  await sendFiles([...(event.dataTransfer?.files ?? [])])
 }
 
 function openEdit(attachment: Attachment): void {
@@ -151,21 +127,15 @@ async function confirmDelete(): Promise<void> {
   }
 }
 
-async function openExternal(attachment: Attachment): Promise<void> {
+async function save(attachment: Attachment): Promise<void> {
   try {
-    await api('attachments:openExternal', { id: attachment.id })
+    await download(`/api/arquivos/${attachment.id}?baixar`)
   } catch (error) {
     appStore.notifyError(error)
   }
 }
 
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(0)} KB`
-  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
-}
-
-/** Tipos com visualização interna; o resto abre no app do sistema (§8.5). */
+/** Tipos com visualização na própria tela; o resto é baixado. */
 function hasInternalPreview(mime: string): boolean {
   return mime.startsWith('image/') || mime.startsWith('audio/') || mime === 'application/pdf'
 }
@@ -179,13 +149,21 @@ const overQuota = computed(
   <section>
     <SectionHeader title="Arquivos" :count="attachments.length" class="mb-2">
       <template #actions>
-        <BaseButton size="sm" @click="pickFiles">Anexar arquivo</BaseButton>
+        <FileButton
+          :accept="ACCEPT"
+          multiple
+          :icon="Paperclip"
+          :loading="sending !== null"
+          @pick="sendFiles"
+        >
+          Anexar arquivo
+        </FileButton>
       </template>
     </SectionHeader>
 
     <p v-if="overQuota" class="mb-2 text-xs text-warn-strong">
-      O armazenamento de anexos já ocupa {{ formatSize(quota!.totalBytes) }}. Considere revisar os
-      arquivos antigos na tela de manutenção.
+      Seus arquivos já ocupam {{ formatSize(quota!.totalBytes) }}. Considere excluir os que não usa
+      mais.
     </p>
 
     <BaseCard
@@ -195,6 +173,11 @@ const overQuota = computed(
       @dragleave="dragging = false"
       @drop.prevent="onDrop"
     >
+      <div v-if="sending !== null" class="mb-2">
+        <p class="mb-1 text-xs text-fg-muted">Enviando {{ sending.name }}…</p>
+        <BaseProgress :value="sending.percent" label="Progresso do envio" />
+      </div>
+
       <BaseEmptyState v-if="loading" message="Carregando arquivos…" />
 
       <BaseEmptyState v-else-if="attachments.length === 0">
@@ -206,7 +189,7 @@ const overQuota = computed(
         <li
           v-for="attachment in attachments"
           :key="attachment.id"
-          class="flex items-center gap-3 py-2"
+          class="flex flex-wrap items-center gap-3 py-2"
         >
           <div class="min-w-0 flex-1">
             <p class="truncate text-sm font-medium text-fg">{{ attachment.originalName }}</p>
@@ -229,14 +212,8 @@ const overQuota = computed(
             >
               Visualizar
             </BaseButton>
-            <BaseButton
-              v-else
-              variant="link"
-              size="sm"
-              title="Abre no aplicativo padrão do sistema"
-              @click="openExternal(attachment)"
-            >
-              Abrir externamente
+            <BaseButton v-else variant="link" size="sm" @click="save(attachment)">
+              Baixar
             </BaseButton>
             <BaseButton variant="link-muted" size="sm" @click="openEdit(attachment)">
               Editar
@@ -287,7 +264,7 @@ const overQuota = computed(
     <ConfirmDialog
       v-model:open="deleteOpen"
       title="Excluir arquivo"
-      :message="`O arquivo &quot;${deleting?.originalName ?? ''}&quot; será removido do prontuário. O conteúdo é apagado do disco se nenhum outro registro o utilizar.`"
+      :message="`O arquivo &quot;${deleting?.originalName ?? ''}&quot; será removido do prontuário. Não há como recuperá-lo depois.`"
       confirm-label="Excluir"
       @confirm="confirmDelete"
     />

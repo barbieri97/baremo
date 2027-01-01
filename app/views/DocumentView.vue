@@ -13,8 +13,10 @@ import { computed, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vu
 import { Editor, EditorContent } from '@tiptap/vue-3'
 // TipTap 3 moveu os menus flutuantes para o subcaminho `/menus`.
 import { BubbleMenu } from '@tiptap/vue-3/menus'
-import { api } from '../api'
+import { api, downloadReport } from '../api'
 import { useAppStore } from '../stores/app'
+import { provideAssistantContext, useAssistantStore } from '../stores/assistant'
+import { Sparkles } from 'lucide-vue-next'
 import { useCatalogStore } from '../stores/catalog'
 import BaseButton from '../components/BaseButton.vue'
 import BaseDialog from '../components/BaseDialog.vue'
@@ -50,6 +52,7 @@ const saveState = ref<'idle' | 'pending' | 'saving' | 'saved'>('idle')
 const versionsOpen = ref(false)
 const versions = ref<ChannelOutput<'documents:listVersions'>>([])
 const signatureNoticeOpen = ref(false)
+const exporting = ref(false)
 
 let autosaveTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -133,6 +136,7 @@ async function load(): Promise<void> {
 onMounted(load)
 
 onBeforeUnmount(() => {
+  assistant.flush = null
   clearTimeout(autosaveTimer)
   // Grava o que estiver pendente antes de sair: sair da tela não pode custar o
   // último trecho digitado.
@@ -156,14 +160,49 @@ async function persist(): Promise<void> {
       id: props.id,
       contentJson: editor.value.getJSON()
     })
-    saveState.value = 'saved'
+    // O que foi digitado durante o envio continua pendente.
+    if (saveState.value === 'saving') saveState.value = 'saved'
   } catch (error) {
     saveState.value = 'pending'
     appStore.notifyError(error)
   }
 }
 
-watch(readOnly, (value) => editor.value?.setEditable(!value))
+const assistant = useAssistantStore()
+provideAssistantContext(() =>
+  document.value === null
+    ? null
+    : {
+        patientId: document.value.patientId,
+        assessmentId: document.value.assessmentId,
+        documentId: props.id,
+        label: document.value.title
+      }
+)
+assistant.flush = async () => {
+  if (saveState.value === 'pending') {
+    clearTimeout(autosaveTimer)
+    await persist()
+  }
+}
+
+/** O texto não muda enquanto o assistente lê e propõe alterações sobre ele. */
+const locked = computed(() => readOnly.value || assistant.busy)
+watch(locked, (value) => editor.value?.setEditable(!value, false))
+
+watch(
+  () => assistant.writes,
+  async () => {
+    try {
+      document.value = await api('documents:get', { id: props.id })
+      editor.value?.commands.setContent((document.value.contentJson as object) ?? {}, {
+        emitUpdate: false
+      })
+    } catch (error) {
+      appStore.notifyError(error)
+    }
+  }
+)
 
 async function setStatus(status: 'draft' | 'in_review' | 'finalized'): Promise<void> {
   if (document.value === null) return
@@ -229,18 +268,15 @@ function requestExport(): void {
 
 async function exportPdf(): Promise<void> {
   signatureNoticeOpen.value = false
+  exporting.value = true
   if (saveState.value === 'pending') await persist()
 
   try {
-    const result = await api('reports:generate', {
-      kind: 'document',
-      assessmentId: null,
-      comparisonAssessmentId: null,
-      documentId: props.id
-    })
-    if (!result.cancelled) appStore.notify('success', 'PDF gerado.')
+    await downloadReport({ kind: 'document', documentId: props.id })
   } catch (error) {
     appStore.notifyError(error)
+  } finally {
+    exporting.value = false
   }
 }
 
@@ -251,6 +287,7 @@ const VERSION_REASON_LABELS: Record<string, string> = {
 }
 
 const saveLabel = computed(() => {
+  if (assistant.busy) return 'Edição pausada enquanto o assistente responde'
   switch (saveState.value) {
     case 'pending':
       return 'Alterações não salvas'
@@ -276,7 +313,7 @@ const saveLabel = computed(() => {
       :title="document.title"
       :back="{ label: 'Prontuário', to: `/pacientes/${document.patientId}` }"
       size="md"
-      class="border-b border-line bg-surface px-6 py-3"
+      class="border-b border-line bg-surface px-4 py-3 md:px-6"
     >
       <template #subtitle>
         {{ DOCUMENT_TYPE_LABELS[document.type] }} · {{ DOCUMENT_STATUS_LABELS[document.status] }} ·
@@ -285,8 +322,9 @@ const saveLabel = computed(() => {
       </template>
 
       <template #actions>
+        <BaseButton size="sm" :icon="Sparkles" @click="assistant.toggle">Assistente</BaseButton>
         <BaseButton size="sm" @click="openVersions">Histórico</BaseButton>
-        <BaseButton size="sm" @click="requestExport">Exportar PDF</BaseButton>
+        <BaseButton size="sm" :loading="exporting" @click="requestExport">Exportar PDF</BaseButton>
 
         <BaseButton v-if="needsReview" size="sm" variant="secondary" @click="markReviewed">
           Registrar revisão
@@ -328,8 +366,8 @@ const saveLabel = computed(() => {
       :assessment-id="document.assessmentId"
     />
 
-    <div class="flex-1 overflow-y-auto bg-surface-muted px-6 py-6">
-      <div class="mx-auto max-w-3xl rounded-surface bg-surface p-10 shadow-sm">
+    <div class="flex-1 overflow-y-auto bg-surface-muted p-3 md:p-6">
+      <div class="mx-auto max-w-3xl rounded-surface bg-surface p-5 shadow-sm md:p-10">
         <BubbleMenu
           v-if="editor !== null && !readOnly"
           :editor="editor"

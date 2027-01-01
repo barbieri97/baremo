@@ -83,6 +83,17 @@ function base(style: ChartStyle): EChartsOption {
   }
 }
 
+/** Quebra um nome longo em linhas, sem cortar palavras. */
+export function wrapLabel(value: string, max: number): string {
+  const lines = ['']
+  for (const word of value.split(' ')) {
+    const last = lines[lines.length - 1]!
+    if (last !== '' && last.length + word.length + 1 > max) lines.push(word)
+    else lines[lines.length - 1] = last === '' ? word : `${last} ${word}`
+  }
+  return lines.join('\n')
+}
+
 /**
  * Trunca o rótulo aqui, e não pelo `axisLabel.overflow` do ECharts.
  *
@@ -133,7 +144,7 @@ export function functionRadarOption(
       radius: style.forPrint ? '58%' : '52%',
       center: ['50%', '52%'],
       indicator: withLevel.map((entry) => ({
-        name: truncateLabel(entry.name, style.forPrint ? 20 : 18),
+        name: style.forPrint ? truncateLabel(entry.name, 20) : wrapLabel(entry.name, 18),
         min: 1,
         max: 5
       })),

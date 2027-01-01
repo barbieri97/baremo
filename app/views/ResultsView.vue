@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * Visualizar resultados (spec §7.3).
+ * Panorama da avaliação.
  *
- * A grade da avaliação (§4.8) é uma tabela de digitação: ótima para lançar
+ * A grade da avaliação é uma tabela de digitação: ótima para lançar
  * escore, ruim para enxergar o caso. Esta tela responde outras perguntas, e por
  * isso organiza os mesmos dados de duas maneiras.
  *
@@ -14,14 +14,16 @@
  * subtestes lado a lado, no tipo de gráfico que quem lê escolher, com a faixa
  * esperada ao fundo.
  *
- * A agregação inteira vem pronta do processo principal, num canal só
+ * A agregação inteira vem pronta do servidor, numa operação só
  * (`results:overview`), e é a MESMA que gera o PDF. Montá-la aqui a partir de
  * `results:listByAssessment` seria a maneira de a tela e o laudo passarem a
  * discordar sem ninguém notar.
  */
 import { computed, onMounted, ref, watch } from 'vue'
-import { api } from '../api'
+import { api, downloadReport } from '../api'
+import { FileDown, Sparkles } from 'lucide-vue-next'
 import { useAppStore } from '../stores/app'
+import { provideAssistantContext, useAssistantStore } from '../stores/assistant'
 import BaseButton from '../components/BaseButton.vue'
 import ChartCard from '../components/ChartCard.vue'
 import ClassificationBadge from '../components/ClassificationBadge.vue'
@@ -95,6 +97,21 @@ async function load(): Promise<void> {
   }
 }
 
+const assistant = useAssistantStore()
+provideAssistantContext(() => {
+  const patientId = siblings.value[0]?.patientId
+  const current = siblings.value.find((item) => item.id === props.id)
+  return patientId === undefined
+    ? null
+    : {
+        patientId,
+        assessmentId: props.id,
+        documentId: null,
+        label: current ? `Panorama de ${formatIsoDate(current.date)}` : 'Panorama'
+      }
+})
+watch(() => assistant.writes, load)
+
 onMounted(load)
 watch(comparisonIds, load, { deep: true })
 
@@ -116,6 +133,13 @@ const testColumns = computed<TableColumn[]>(() => [
 const comparableSiblings = computed(() =>
   siblings.value.filter((assessment) => assessment.id !== props.id)
 )
+
+/** A frase que resume o caso, com a mesma contagem que cada cartão mostra. */
+const headline = computed(() => {
+  const read = (overview.value?.functions ?? []).filter((item) => item.averageLevel !== null)
+  const below = read.filter((item) => item.belowExpected > 0)
+  return { total: read.length, below }
+})
 
 // O corte de eixo mínimo não mora mais aqui: o view-model só entrega radar que
 // dá para desenhar, e é o mesmo objeto que o PDF recebe.
@@ -162,14 +186,11 @@ function focusFunction(id: string | null): void {
 async function exportPdf(): Promise<void> {
   exporting.value = true
   try {
-    const result = await api('reports:generate', {
+    await downloadReport({
       kind: 'results',
       assessmentId: props.id,
-      comparisonAssessmentIds: comparisonIds.value,
-      comparisonAssessmentId: null,
-      documentId: null
+      comparisonAssessmentIds: comparisonIds.value
     })
-    if (!result.cancelled) appStore.notify('success', 'Relatório gerado.')
   } catch (error) {
     appStore.notifyError(error)
   } finally {
@@ -179,7 +200,7 @@ async function exportPdf(): Promise<void> {
 </script>
 
 <template>
-  <div class="p-6">
+  <div class="@container p-4 md:p-6">
     <BaseEmptyState v-if="loading" message="Carregando resultados…" class="py-16" />
 
     <template v-else-if="overview !== null">
@@ -197,7 +218,8 @@ async function exportPdf(): Promise<void> {
           {{ overview.totalResults === 1 ? 'resultado' : 'resultados' }}
         </template>
         <template #actions>
-          <BaseButton variant="primary" :loading="exporting" @click="exportPdf">
+          <BaseButton :icon="Sparkles" @click="assistant.toggle">Assistente</BaseButton>
+          <BaseButton variant="primary" :icon="FileDown" :loading="exporting" @click="exportPdf">
             Exportar PDF
           </BaseButton>
         </template>
@@ -208,24 +230,25 @@ async function exportPdf(): Promise<void> {
           {{ overview.missingLevels }} de {{ overview.totalResults }}
           {{ overview.missingLevels === 1 ? 'resultado está' : 'resultados estão' }} sem nível.
         </span>
-        Eles aparecem em cinza, e não entram na média das funções. Defina o nível das faixas em
-        Instrumentos e use "Reprocessar classificações" na avaliação para aplicá-lo — reprocessar é
-        ação explícita, e mostra a prévia antes de gravar.
+        Eles aparecem em cinza, e não entram na média das funções. Defina o nível das faixas no
+        Catálogo e use "Reprocessar classificações" na avaliação para aplicá-lo — reprocessar é ação
+        explícita, e mostra a prévia antes de gravar.
       </BaseAlert>
 
       <!-- ── Comparar com outras avaliações ────────────────────────────── -->
-      <BaseCard v-if="comparableSiblings.length > 0" as="section" padding="md" class="mb-6">
-        <SectionHeader title="Comparar com outras avaliações" size="sm" class="mb-2" />
-        <div class="flex flex-wrap gap-x-5 gap-y-2">
-          <BaseCheckbox
-            v-for="assessment in comparableSiblings"
-            :key="assessment.id"
-            v-model="comparisonIds"
-            :value="assessment.id"
-            :label="formatIsoDate(assessment.date)"
-          />
-        </div>
-      </BaseCard>
+      <div
+        v-if="comparableSiblings.length > 0"
+        class="mb-5 flex flex-wrap items-center gap-x-4 gap-y-2 text-sm"
+      >
+        <span class="font-medium text-fg-secondary">Comparar com:</span>
+        <BaseCheckbox
+          v-for="assessment in comparableSiblings"
+          :key="assessment.id"
+          v-model="comparisonIds"
+          :value="assessment.id"
+          :label="formatIsoDate(assessment.date)"
+        />
+      </div>
 
       <BaseEmptyState
         v-if="overview.totalResults === 0"
@@ -236,16 +259,34 @@ async function exportPdf(): Promise<void> {
       <template v-else>
         <!-- ── Panorama por função ─────────────────────────────────────── -->
         <section class="mb-8">
+          <p v-if="headline.total > 0" class="mb-5 text-lg text-fg">
+            <strong class="tabular" :class="headline.below.length > 0 ? 'text-danger' : 'text-ok'">
+              {{ headline.below.length }} de {{ headline.total }}
+            </strong>
+            {{ headline.total === 1 ? 'função' : 'funções' }} com resultado abaixo do
+            esperado<template v-if="headline.below.length > 0"
+              >:
+              <span class="text-fg-muted">
+                {{
+                  headline.below
+                    .slice(0, 4)
+                    .map((item) => item.name)
+                    .join(', ')
+                }}{{ headline.below.length > 4 ? ` e mais ${headline.below.length - 4}` : '' }}
+              </span></template
+            >
+          </p>
+
           <SectionHeader
             title="Panorama por função"
             description="Ordenado da função mais rebaixada para a mais preservada. O número é o nível médio, de 1 (muito rebaixado) a 5 (muito acima do esperado)."
             class="mb-3"
           />
 
-          <div class="grid gap-4 lg:grid-cols-[1fr_460px]">
+          <div class="grid gap-4 @4xl:grid-cols-[1fr_420px]">
             <!-- `content-start`: sem isso as linhas esticam até a altura do
                  radar ao lado, e cada cartão ganha um vão morto embaixo. -->
-            <div class="grid content-start gap-3 sm:grid-cols-2 xl:grid-cols-3">
+            <div class="grid content-start gap-3 @md:grid-cols-2 @6xl:grid-cols-3">
               <FunctionHeatCard
                 v-for="summary in overview.functions"
                 :key="summary.id ?? '__none__'"
@@ -331,7 +372,7 @@ async function exportPdf(): Promise<void> {
                 />
               </div>
 
-              <BaseCard class="overflow-hidden">
+              <BaseCard class="overflow-x-auto">
                 <BaseTable :columns="FUNCTION_COLUMNS">
                   <tr v-for="point in summary.points" :key="point.resultId">
                     <td class="text-fg">
@@ -375,7 +416,7 @@ async function exportPdf(): Promise<void> {
           />
 
           <div v-for="group in overview.tests" :key="group.instrumentId" class="mb-6">
-            <BaseCard class="mb-3 overflow-hidden">
+            <BaseCard class="mb-3 overflow-x-auto">
               <BaseTable :columns="testColumns">
                 <template #caption>
                   {{ group.label }}

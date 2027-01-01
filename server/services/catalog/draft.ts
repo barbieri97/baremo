@@ -17,7 +17,12 @@ import type {
   CatalogIssue,
   CatalogRangeSet
 } from '@shared/contracts/catalog'
-import { isClassificationLevel, levelColor, levelLabel, suggestLevels } from '@shared/domain/levels'
+import {
+  isClassificationLevel,
+  levelColor,
+  levelLabel,
+  suggestLevelsByName
+} from '@shared/domain/levels'
 import type { ClassificationLevel } from '@shared/domain/levels'
 import { validateRangeSet } from '@shared/domain/ranges'
 import { isBounded, SCORE_TYPE_DOMAINS } from '@shared/domain/score-types'
@@ -175,9 +180,12 @@ export async function buildDraft(
       if (set.length === 0) continue
 
       const inverted = set.some((entry) => entry.inverted)
-      const suggested = suggestLevels(set.length, inverted)
+      const suggested = suggestLevelsByName(
+        set.map((entry) => entry.name),
+        inverted
+      )
       if (set.some((entry) => !isClassificationLevel(entry.level))) {
-        note(`Níveis de ${label} sugeridos pela ordem das faixas. Confira.`)
+        note(`Níveis de ${label} sugeridos pelos nomes e pela ordem das faixas. Confira.`)
       }
       ranges.push({
         instrumentId: instrument.id,

@@ -1,18 +1,14 @@
 <script setup lang="ts">
 /**
- * Gráfico com seletor de tipo e exportação (spec §7.3).
+ * Gráfico com seletor de tipo e exportação.
  *
  * O tipo de gráfico é escolha de quem lê, não do programa: o mesmo conjunto de
  * subtestes é mais claro em colunas para uns e em radar para outros, e um perfil
  * com nomes longos só é legível em barra horizontal. A escolha vive aqui, e não
  * numa configuração global, porque cada teste pede uma leitura diferente.
- *
- * O download passa pelo processo principal (`charts:exportImage`), como todo
- * salvamento no app: o renderer não escreve em disco, e `<a download>` não é o
- * caminho — a CSP e o esquema `app://` não o permitiriam.
  */
 import { computed, ref } from 'vue'
-import { api } from '../api'
+import { saveBlob } from '../api'
 import { useAppStore } from '../stores/app'
 import BaseButton from './BaseButton.vue'
 import EChart from './EChart.vue'
@@ -45,7 +41,6 @@ const normBand = defineModel<boolean>('normBand', { default: true })
 
 const appStore = useAppStore()
 const chart = ref<InstanceType<typeof EChart> | null>(null)
-const exporting = ref(false)
 
 const availableKinds = computed(() =>
   props.kinds === undefined
@@ -53,28 +48,19 @@ const availableKinds = computed(() =>
     : CHART_KINDS.filter((entry) => props.kinds!.includes(entry.kind))
 )
 
-async function download(format: 'png' | 'svg'): Promise<void> {
+function download(format: 'png' | 'svg'): void {
   const content = format === 'png' ? chart.value?.toPng() : chart.value?.toSvg()
   if (content === null || content === undefined) {
     appStore.notify('warning', 'O gráfico ainda não terminou de desenhar.')
     return
   }
-
-  exporting.value = true
-  try {
-    const result = await api('charts:exportImage', {
-      fileName: props.fileName,
-      format,
-      content
-    })
-    if (!result.cancelled) {
-      appStore.notify('success', `Imagem salva em ${result.filePath}`)
-    }
-  } catch (error) {
-    appStore.notifyError(error)
-  } finally {
-    exporting.value = false
-  }
+  const blob =
+    format === 'svg'
+      ? new Blob([content], { type: 'image/svg+xml' })
+      : new Blob([Uint8Array.from(atob(content.split(',')[1]!), (char) => char.charCodeAt(0))], {
+          type: 'image/png'
+        })
+  saveBlob(blob, `${props.fileName}.${format}`)
 }
 </script>
 
@@ -97,8 +83,8 @@ async function download(format: 'png' | 'svg'): Promise<void> {
           </BaseSelect>
         </BaseField>
 
-        <BaseButton size="sm" :loading="exporting" @click="download('png')">PNG</BaseButton>
-        <BaseButton size="sm" :loading="exporting" @click="download('svg')">SVG</BaseButton>
+        <BaseButton size="sm" @click="download('png')">PNG</BaseButton>
+        <BaseButton size="sm" @click="download('svg')">SVG</BaseButton>
       </template>
     </SectionHeader>
 

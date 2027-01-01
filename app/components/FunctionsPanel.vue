@@ -1,22 +1,19 @@
 <script setup lang="ts">
-/**
- * Árvore de funções cognitivas (spec §4.3).
- */
+/** Árvore de funções cognitivas, com a ficha ao lado. */
 import { computed, onMounted, ref } from 'vue'
 import { api } from '../api'
 import { useAppStore } from '../stores/app'
 import { useCatalogStore } from '../stores/catalog'
-import BaseButton from '../components/BaseButton.vue'
-import ConfirmDialog from '../components/ConfirmDialog.vue'
-import TreeManager from '../components/TreeManager.vue'
-import PageHeader from '../components/PageHeader.vue'
-import SectionHeader from '../components/SectionHeader.vue'
-import BaseCard from '../components/BaseCard.vue'
-import BaseEmptyState from '../components/BaseEmptyState.vue'
-import BaseField from '../components/BaseField.vue'
-import BaseInput from '../components/BaseInput.vue'
-import BaseSelect from '../components/BaseSelect.vue'
-import BaseTextarea from '../components/BaseTextarea.vue'
+import BaseButton from './BaseButton.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
+import TreeManager from './TreeManager.vue'
+import SectionHeader from './SectionHeader.vue'
+import BaseCard from './BaseCard.vue'
+import BaseEmptyState from './BaseEmptyState.vue'
+import BaseField from './BaseField.vue'
+import BaseInput from './BaseInput.vue'
+import BaseSelect from './BaseSelect.vue'
+import BaseTextarea from './BaseTextarea.vue'
 import type { ChannelOutput } from '@shared/contracts'
 import type { CognitiveFunction } from '@shared/contracts/entities'
 
@@ -59,7 +56,8 @@ async function save(): Promise<void> {
       parentId: form.value.parentId,
       name: form.value.name.trim(),
       description: form.value.description.trim() || null,
-      order: 0
+      order: catalog.cognitiveFunctions.filter((node) => node.parentId === form.value.parentId)
+        .length
     }
 
     if (isNew.value) {
@@ -140,28 +138,21 @@ const parentOptions = computed(() => {
 </script>
 
 <template>
-  <div class="p-6">
-    <PageHeader
-      title="Funções cognitivas"
-      subtitle="Árvore de profundidade ilimitada. Os instrumentos são vinculados a estas funções, e o relatório por função segue exatamente esta estrutura."
-      class="mb-6"
-    />
+  <div>
+    <div class="grid items-start gap-6 lg:grid-cols-[minmax(17rem,1fr)_minmax(0,2fr)]">
+      <TreeManager
+        :nodes="catalog.cognitiveFunctions"
+        :tree="catalog.functionTree"
+        :selected-id="selectedId"
+        collapsed-by-default
+        add-label="Nova função"
+        empty-message="Nenhuma função cadastrada."
+        @select="select"
+        @add-child="startNew"
+        @move="move"
+      />
 
-    <div class="grid grid-cols-5 gap-6">
-      <div class="col-span-2">
-        <TreeManager
-          :nodes="catalog.cognitiveFunctions"
-          :tree="catalog.functionTree"
-          :selected-id="selectedId"
-          collapsed-by-default
-          empty-message="Nenhuma função cadastrada."
-          @select="select"
-          @add-child="startNew"
-          @move="move"
-        />
-      </div>
-
-      <div class="col-span-3">
+      <div class="min-w-0">
         <BaseEmptyState
           v-if="!isNew && selected === null"
           framed

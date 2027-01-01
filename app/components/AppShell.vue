@@ -1,165 +1,207 @@
 <script setup lang="ts">
-/**
- * Casca do aplicativo: navegação lateral, avisos e o indicador do módulo de IA.
- *
- * O indicador de estado da IA é permanente por decisão registrada (ADR-001): o
- * produto deixou de ser "100% local", e o usuário precisa conseguir responder
- * "meus dados estão saindo daqui?" a qualquer momento, sem abrir configurações.
- */
-import { computed, ref } from 'vue'
-import { RouterLink, RouterView, useRoute } from 'vue-router'
+/** Casca do app: menu, conta, indicador da IA e avisos. */
+import { computed, ref, watch } from 'vue'
+import type { Component } from 'vue'
+import { RouterLink, useRoute } from 'vue-router'
+import { NuxtPage } from '#components'
+import {
+  Database,
+  LibraryBig,
+  LogOut,
+  Maximize2,
+  Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Settings,
+  ShieldCheck,
+  Users,
+  X
+} from 'lucide-vue-next'
 import { useAppStore } from '../stores/app'
-import BaseButton from './BaseButton.vue'
+import { useAssistantStore } from '../stores/assistant'
+import AssistantChat from './AssistantChat.vue'
 import BaseAlert from './BaseAlert.vue'
+import BaseIconButton from './BaseIconButton.vue'
 
 const appStore = useAppStore()
 const route = useRoute()
 
-interface NavItem {
-  readonly to: string
-  readonly label: string
-  readonly hint: string
-}
+const nav = computed<{ to: string; label: string; icon: Component }[]>(() => [
+  { to: '/pacientes', label: 'Pacientes', icon: Users },
+  { to: '/catalogo', label: 'Catálogo', icon: LibraryBig },
+  { to: '/dados', label: 'Meus dados', icon: Database },
+  { to: '/configuracoes', label: 'Configurações', icon: Settings },
+  ...(appStore.isAdmin ? [{ to: '/admin', label: 'Administração', icon: ShieldCheck }] : [])
+])
 
-const NAV: readonly NavItem[] = [
-  { to: '/pacientes', label: 'Pacientes', hint: 'Prontuários e avaliações' },
-  { to: '/funcoes', label: 'Funções cognitivas', hint: 'Árvore de funções' },
-  { to: '/instrumentos', label: 'Instrumentos', hint: 'Testes, subtestes e faixas' },
-  { to: '/manutencao', label: 'Manutenção', hint: 'Backups, integridade e arquivos' },
-  { to: '/configuracoes', label: 'Configurações', hint: 'Perfil, paleta e IA' }
-]
-
-const TOAST_TONES = {
-  info: 'neutral',
-  success: 'ok',
-  warning: 'warn',
-  error: 'danger'
-} as const
+const TOAST_TONES = { info: 'neutral', success: 'ok', warning: 'warn', error: 'danger' } as const
 
 const aiEnabled = computed(() => appStore.state?.aiEnabled ?? false)
-
-const showDiskNotice = computed(
-  () => appStore.state !== null && !appStore.state.diskEncryptionNoticeAcknowledged
+const aiHint = computed(() =>
+  aiEnabled.value
+    ? 'Consultas ao assistente enviam dados a um provedor externo.'
+    : 'Nenhum dado é enviado a provedores de IA.'
 )
 
-const readyUpdate = computed(() =>
-  appStore.updateStatus.kind === 'downloaded' ? appStore.updateStatus : null
-)
-const restarting = ref(false)
+const COLLAPSED_KEY = 'baremo-menu-recolhido'
+const collapsed = ref(localStorage.getItem(COLLAPSED_KEY) === '1')
+watch(collapsed, (value) => localStorage.setItem(COLLAPSED_KEY, value ? '1' : '0'))
 
-async function restartToUpdate(): Promise<void> {
-  restarting.value = true
-  try {
-    await appStore.installUpdate()
-  } catch (error) {
-    restarting.value = false
-    appStore.notifyError(error)
+const assistant = useAssistantStore()
+/** O painel só faz sentido ao lado de uma avaliação, do panorama ou de um documento. */
+const assistantVisible = computed(
+  () =>
+    assistant.open && assistant.context !== null && /^\/(avaliacoes|documentos)\//.test(route.path)
+)
+watch(
+  () => route.path,
+  (path) => {
+    if (!/^\/(avaliacoes|documentos)\//.test(path)) assistant.context = null
   }
-}
+)
 
+const drawerOpen = ref(false)
+watch(
+  () => route.path,
+  () => (drawerOpen.value = false)
+)
+
+/** Avaliações e documentos pertencem à seção de pacientes. */
 function isActive(to: string): boolean {
+  if (to === '/pacientes') return /^\/(pacientes|avaliacoes|documentos)(\/|$)/.test(route.path)
   return route.path === to || route.path.startsWith(`${to}/`)
 }
 </script>
 
 <template>
-  <div class="flex h-full">
-    <aside class="flex w-60 shrink-0 flex-col border-r border-line bg-surface">
-      <div class="px-4 py-4">
-        <p class="text-lg font-bold tracking-tight text-fg">Baremo</p>
-        <p class="text-xs text-fg-subtle">Avaliação neuropsicológica</p>
+  <div class="flex h-full flex-col md:flex-row">
+    <header class="flex items-center gap-3 border-b border-line bg-surface px-4 py-2.5 md:hidden">
+      <BaseIconButton :icon="Menu" label="Abrir menu" @click="drawerOpen = true" />
+      <p class="font-bold tracking-tight text-fg">Baremo</p>
+    </header>
+
+    <div
+      v-if="drawerOpen"
+      class="fixed inset-0 z-30 bg-scrim/40 md:hidden"
+      aria-hidden="true"
+      @click="drawerOpen = false"
+    />
+
+    <aside
+      class="fixed inset-y-0 left-0 z-40 flex w-60 shrink-0 flex-col border-r border-line bg-surface transition-transform md:static md:translate-x-0 md:transition-none"
+      :class="[drawerOpen ? 'translate-x-0' : '-translate-x-full', { 'md:w-14': collapsed }]"
+      @keydown.esc="drawerOpen = false"
+    >
+      <div class="flex items-center gap-2.5 px-3 py-4">
+        <img src="/icone.png" alt="" class="size-8 shrink-0" />
+        <div class="min-w-0 flex-1" :class="{ 'md:hidden': collapsed }">
+          <p class="text-base font-bold leading-tight tracking-tight text-fg">Baremo</p>
+          <p class="truncate text-xs text-fg-subtle">Avaliação neuropsicológica</p>
+        </div>
+        <BaseIconButton
+          :icon="X"
+          label="Fechar menu"
+          class="md:hidden"
+          @click="drawerOpen = false"
+        />
       </div>
 
-      <nav class="flex-1 px-2" aria-label="Navegação principal">
+      <nav class="flex-1 space-y-0.5 overflow-y-auto px-2" aria-label="Navegação principal">
         <RouterLink
-          v-for="item in NAV"
+          v-for="item in nav"
           :key="item.to"
           :to="item.to"
-          class="mb-0.5 block rounded-control px-3 py-2 text-sm transition-colors"
+          class="flex items-center gap-3 rounded-control px-2.5 py-2 text-sm transition-colors"
           :class="
             isActive(item.to)
               ? 'bg-accent-soft font-semibold text-accent-strong'
               : 'text-fg-muted hover:bg-surface-muted'
           "
+          :title="collapsed ? item.label : undefined"
+          :aria-current="isActive(item.to) ? 'page' : undefined"
         >
-          {{ item.label }}
-          <span class="block text-xs font-normal text-fg-faint">{{ item.hint }}</span>
+          <component :is="item.icon" class="size-4.5 shrink-0" aria-hidden="true" />
+          <span :class="{ 'md:sr-only': collapsed }">{{ item.label }}</span>
         </RouterLink>
       </nav>
 
-      <!-- §15.3: a nova versão já foi baixada e só entra com o reinício. -->
-      <BaseAlert
-        v-if="readyUpdate !== null"
-        tone="info"
-        size="sm"
-        :title="`Nova versão disponível (${readyUpdate.version})`"
-        class="mx-2 mb-2"
-        role="status"
+      <!-- O estado da IA fica sempre visível: é a resposta para "meus dados saem daqui?". -->
+      <RouterLink
+        to="/configuracoes?aba=ia"
+        class="flex items-start gap-2.5 border-t border-line px-4 py-3 hover:bg-surface-muted"
+        :title="`IA ${aiEnabled ? 'ativa' : 'desligada'}. ${aiHint}`"
       >
-        <p class="text-fg-muted">Reinicie o Baremo para instalar a atualização.</p>
-        <BaseButton
-          variant="primary"
-          size="sm"
-          class="mt-2 w-full"
-          :loading="restarting"
-          @click="restartToUpdate"
-        >
-          Reiniciar
-        </BaseButton>
-      </BaseAlert>
-
-      <!-- ADR-001: estado do módulo sempre visível. -->
-      <div class="border-t border-line px-4 py-3">
-        <div class="flex items-center gap-2">
-          <span
-            class="size-2 rounded-full"
-            :class="aiEnabled ? 'bg-warn' : 'bg-line-strong'"
-            aria-hidden="true"
-          />
-          <p class="text-xs font-semibold text-fg-secondary">
+        <span
+          class="mt-1 size-2 shrink-0 rounded-full"
+          :class="aiEnabled ? 'bg-warn' : 'bg-line-strong'"
+          aria-hidden="true"
+        />
+        <span :class="{ 'md:sr-only': collapsed }">
+          <span class="block text-xs font-semibold text-fg-secondary">
             IA {{ aiEnabled ? 'ativa' : 'desligada' }}
-          </p>
+          </span>
+          <span class="mt-0.5 block text-xs leading-snug text-fg-subtle">{{ aiHint }}</span>
+        </span>
+      </RouterLink>
+
+      <div
+        class="flex items-center gap-1 border-t border-line px-3 py-3"
+        :class="{ 'md:flex-col': collapsed }"
+      >
+        <div class="min-w-0 flex-1" :class="{ 'md:hidden': collapsed }">
+          <p class="truncate text-sm font-medium text-fg">{{ appStore.account?.name }}</p>
+          <p class="truncate text-xs text-fg-subtle">{{ appStore.account?.email }}</p>
         </div>
-        <p class="mt-1 text-xs leading-snug text-fg-subtle">
-          {{
-            aiEnabled
-              ? 'Consultas ao assistente enviam dados a um provedor externo.'
-              : 'Nenhum dado sai deste computador.'
-          }}
-        </p>
+        <BaseIconButton :icon="LogOut" label="Sair" @click="appStore.signOut" />
+        <BaseIconButton
+          :icon="collapsed ? PanelLeftOpen : PanelLeftClose"
+          :label="collapsed ? 'Expandir menu' : 'Recolher menu'"
+          class="max-md:hidden"
+          @click="collapsed = !collapsed"
+        />
       </div>
     </aside>
 
-    <main class="flex-1 overflow-y-auto">
-      <!-- §16.1: a criptografia de disco do sistema é requisito de instalação,
-           e precisa ser comunicada na primeira execução. -->
-      <BaseAlert
-        v-if="showDiskNotice"
-        tone="warn"
-        banner
-        title="Ative a criptografia de disco do seu sistema."
-      >
-        <p>
-          O Baremo guarda o banco de dados e os arquivos anexados em claro no seu computador. A
-          proteção desses dados depende do FileVault (macOS), BitLocker (Windows) ou LUKS (Linux).
-          Backups e prontuários exportados herdam a mesma exposição.
-        </p>
-        <BaseButton size="sm" class="mt-2" @click="appStore.acknowledgeDiskNotice()">
-          Entendi
-        </BaseButton>
-      </BaseAlert>
-
-      <RouterView />
+    <main class="min-h-0 min-w-0 flex-1 overflow-y-auto">
+      <NuxtPage :page-key="route.path" />
     </main>
 
-    <div class="pointer-events-none fixed bottom-4 right-4 z-50 flex w-96 flex-col gap-2">
+    <aside
+      v-if="assistantVisible && assistant.context !== null"
+      class="fixed inset-0 z-20 flex flex-col border-l border-line bg-canvas md:static md:w-104 md:shrink-0"
+      aria-label="Assistente"
+    >
+      <div class="flex items-center gap-2 border-b border-line bg-surface px-4 py-2.5">
+        <div class="min-w-0 flex-1">
+          <p class="text-sm font-semibold text-fg">Assistente</p>
+          <p class="truncate text-xs text-fg-subtle">{{ assistant.context.label }}</p>
+        </div>
+        <BaseIconButton
+          :icon="Maximize2"
+          label="Abrir em tela cheia"
+          @click="$router.push(`/pacientes/${assistant.context.patientId}/assistente`)"
+        />
+        <BaseIconButton :icon="X" label="Fechar assistente" @click="assistant.toggle" />
+      </div>
+      <AssistantChat
+        :key="assistant.context.patientId"
+        compact
+        :patient-id="assistant.context.patientId"
+        :assessment-id="assistant.context.assessmentId"
+        :document-id="assistant.context.documentId"
+      />
+    </aside>
+
+    <div
+      class="pointer-events-none fixed bottom-4 right-4 z-60 flex w-96 max-w-[calc(100vw-2rem)] flex-col gap-2"
+    >
       <BaseAlert
         v-for="toast in appStore.toasts"
         :key="toast.id"
         :tone="TOAST_TONES[toast.kind]"
         dismissible
         class="pointer-events-auto shadow-lg"
-        role="status"
+        :role="toast.kind === 'error' ? 'alert' : 'status'"
         @dismiss="appStore.dismiss(toast.id)"
       >
         {{ toast.message }}

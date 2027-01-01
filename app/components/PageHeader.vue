@@ -24,7 +24,7 @@ const router = useRouter()
 
 <template>
   <header>
-    <div class="flex items-start justify-between gap-6">
+    <div class="flex flex-wrap items-start justify-between gap-x-6 gap-y-3">
       <div class="min-w-0">
         <BaseButton
           v-if="back !== null"

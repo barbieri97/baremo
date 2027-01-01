@@ -26,7 +26,11 @@ function move(items: readonly TabItem<T>[], index: number, delta: number): void 
 </script>
 
 <template>
-  <div role="tablist" :aria-label="label" class="flex gap-1 border-b border-line">
+  <div
+    role="tablist"
+    :aria-label="label"
+    class="flex gap-1 overflow-x-auto overflow-y-hidden border-b border-line"
+  >
     <button
       v-for="(item, index) in items"
       :key="item.value"
@@ -35,7 +39,7 @@ function move(items: readonly TabItem<T>[], index: number, delta: number): void 
       role="tab"
       :aria-selected="model === item.value"
       :tabindex="model === item.value ? 0 : -1"
-      class="-mb-px border-b-2 px-4 py-2 text-sm font-medium transition-colors"
+      class="shrink-0 whitespace-nowrap border-b-2 px-4 py-2 text-sm font-medium transition-colors"
       :class="
         model === item.value
           ? 'border-accent text-accent-strong'

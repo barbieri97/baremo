@@ -1,18 +1,7 @@
 <script setup lang="ts">
-/**
- * Visualizador de anexos (spec §8.5).
- *
- * O conteúdo chega pelo protocolo `baremo-file://<id>`: o renderer recebe um ID,
- * pede a URL ao processo principal e a usa como fonte. Nenhum caminho de disco
- * atravessa a fronteira, e o handler do protocolo só resolve dentro do diretório
- * de anexos.
- *
- * O PDF é renderizado pelo `pdf.js` embarcado, com o worker vindo do próprio
- * bundle — a CSP não permitiria buscá-lo em CDN, e não deveria mesmo: o app
- * funciona offline.
- */
-import { onMounted, onUnmounted, ref, shallowRef } from 'vue'
-import { api } from '../api'
+/** Visualizador de anexos: imagem, áudio e PDF (pelo `pdf.js`, com o worker do próprio app). */
+import { nextTick, onMounted, onUnmounted, ref, shallowRef } from 'vue'
+import { download } from '../api'
 import { useAppStore } from '../stores/app'
 import BaseButton from './BaseButton.vue'
 import type { Attachment } from '@shared/contracts/entities'
@@ -22,7 +11,7 @@ const emit = defineEmits<{ close: [] }>()
 
 const appStore = useAppStore()
 
-const url = ref<string | null>(null)
+const url = `/api/arquivos/${props.attachment.id}`
 const pdfPage = ref(1)
 const pdfPageCount = ref(0)
 const canvas = ref<HTMLCanvasElement | null>(null)
@@ -30,17 +19,16 @@ const pdfDocument = shallowRef<{
   numPages: number
   getPage: (n: number) => Promise<unknown>
 } | null>(null)
-const loading = ref(true)
+const loading = ref(props.attachment.detectedMime === 'application/pdf')
 
 const isImage = props.attachment.detectedMime.startsWith('image/')
 const isAudio = props.attachment.detectedMime.startsWith('audio/')
 const isPdf = props.attachment.detectedMime === 'application/pdf'
 
 onMounted(async () => {
+  if (!isPdf) return
   try {
-    const result = await api('attachments:url', { id: props.attachment.id })
-    url.value = result.url
-    if (isPdf) await openPdf(result.url)
+    await openPdf(url)
   } catch (error) {
     appStore.notifyError(error)
   } finally {
@@ -62,6 +50,9 @@ async function openPdf(source: string): Promise<void> {
 
   pdfDocument.value = document as never
   pdfPageCount.value = document.numPages
+  // A tela de desenho só existe depois que o aviso de carregamento sai.
+  loading.value = false
+  await nextTick()
   await renderPage(1)
 }
 
@@ -85,6 +76,14 @@ async function renderPage(pageNumber: number): Promise<void> {
   await page.render({ canvasContext: context, viewport, canvas: canvas.value }).promise
 
   pdfPage.value = pageNumber
+}
+
+async function save(): Promise<void> {
+  try {
+    await download(`${url}?baixar`)
+  } catch (error) {
+    appStore.notifyError(error)
+  }
 }
 
 async function goToPage(delta: number): Promise<void> {
@@ -112,6 +111,7 @@ async function goToPage(delta: number): Promise<void> {
             Próxima
           </BaseButton>
         </template>
+        <BaseButton size="sm" @click="save">Baixar</BaseButton>
         <BaseButton size="sm" @click="emit('close')">Fechar</BaseButton>
       </div>
     </header>
@@ -120,13 +120,13 @@ async function goToPage(delta: number): Promise<void> {
       <p v-if="loading" class="text-sm text-fg-inverse">Carregando…</p>
 
       <img
-        v-else-if="isImage && url !== null"
+        v-else-if="isImage"
         :src="url"
         :alt="attachment.originalName"
         class="max-h-full max-w-full object-contain"
       />
 
-      <audio v-else-if="isAudio && url !== null" :src="url" controls class="w-full max-w-2xl" />
+      <audio v-else-if="isAudio" :src="url" controls class="w-full max-w-2xl" />
 
       <canvas v-else-if="isPdf" ref="canvas" class="max-w-full bg-surface shadow-lg" />
 

@@ -1,15 +1,13 @@
 <script setup lang="ts">
 /**
- * Base de referências do assistente (RAG local).
+ * Base de referências do assistente.
  *
- * O profissional importa normas, manuais e artigos; o app indexa no próprio
- * computador e o assistente passa a consultá-los para confirmar informações.
- * Enquanto houver documento na fila, a lista é recarregada a cada segundo:
- * o progresso vive no processo principal e não tem canal de evento próprio.
+ * Enquanto houver documento na fila, a lista é recarregada a cada segundo.
  */
 
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { api } from '../api'
+import { api, errorMessage, upload } from '../api'
+import FileButton from './FileButton.vue'
 import { useAppStore } from '../stores/app'
 import BaseAlert from './BaseAlert.vue'
 import BaseBadge from './BaseBadge.vue'
@@ -85,25 +83,20 @@ onBeforeUnmount(() => {
   if (timer !== null) clearTimeout(timer)
 })
 
-async function importFiles(): Promise<void> {
+async function importFiles(files: File[]): Promise<void> {
   importing.value = true
-  try {
-    const result = await api('knowledge:pickAndImport')
-    for (const rejected of result.rejected) {
-      appStore.notify('warning', `${rejected.name}: ${rejected.reason}`)
+  let added = 0
+  for (const file of files) {
+    try {
+      await upload('/api/referencias', file)
+      added++
+    } catch (error) {
+      appStore.notify('error', `${file.name}: ${errorMessage(error)}`)
     }
-    if (result.added.length > 0) {
-      appStore.notify(
-        'info',
-        `${result.added.length} documento(s) na fila. A indexação roda em segundo plano.`
-      )
-    }
-    await refresh()
-  } catch (error) {
-    appStore.notifyError(error)
-  } finally {
-    importing.value = false
   }
+  importing.value = false
+  if (added > 0) appStore.notify('info', `${added} documento(s) na fila para leitura.`)
+  await refresh()
 }
 
 function progressFor(document: Row): { label: string; percent: number | null } | null {
@@ -188,21 +181,22 @@ async function confirmDelete(): Promise<void> {
         size="sm"
         description="Normas, manuais de testes, artigos e resoluções que o assistente consulta para confirmar informações técnicas, citando o documento e a página."
       />
-      <BaseButton
+      <FileButton
+        accept=".pdf,.docx,.txt,.md"
+        multiple
         variant="primary"
-        size="sm"
         :loading="importing"
         :disabled="unavailable !== null"
-        @click="importFiles"
+        @pick="importFiles"
       >
         Importar documentos
-      </BaseButton>
+      </FileButton>
     </div>
 
     <p class="mb-3 text-sm text-fg-muted">
-      Aceita PDF (com texto selecionável), DOCX, TXT e Markdown. A indexação roda neste computador;
-      na primeira vez, o app baixa o modelo de busca (cerca de 130 MB) e depois funciona sem
-      internet.
+      Aceita PDF (com texto selecionável), DOCX, TXT e Markdown. A leitura é feita no próprio
+      servidor do Baremo; o primeiro documento demora mais, porque baixa o modelo de busca (cerca de
+      130 MB).
     </p>
 
     <BaseAlert tone="warn" size="sm" class="mb-3">

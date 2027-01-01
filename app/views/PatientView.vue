@@ -1,10 +1,8 @@
 <script setup lang="ts">
-/**
- * Ficha do paciente: avaliações, arquivos, documentos e ações do prontuário.
- */
+/** Ficha do paciente: avaliações, documentos, arquivos e transcrições. */
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { api, errorMessage } from '../api'
+import { api, download, downloadReport } from '../api'
 import { useAppStore } from '../stores/app'
 import BaseButton from '../components/BaseButton.vue'
 import BaseDialog from '../components/BaseDialog.vue'
@@ -15,6 +13,20 @@ import DocumentsPanel from '../components/DocumentsPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionHeader from '../components/SectionHeader.vue'
 import BaseBadge from '../components/BaseBadge.vue'
+import BaseMenu from '../components/BaseMenu.vue'
+import BaseTabs from '../components/BaseTabs.vue'
+import TranscriptionsPanel from '../components/TranscriptionsPanel.vue'
+import {
+  Archive,
+  ArchiveRestore,
+  FileDown,
+  GitCompare,
+  Pencil,
+  Plus,
+  Sparkles,
+  Trash2
+} from 'lucide-vue-next'
+import { useQueryTab } from '../util/query-tab'
 import BaseCard from '../components/BaseCard.vue'
 import BaseTable, { type TableColumn } from '../components/BaseTable.vue'
 import BaseField from '../components/BaseField.vue'
@@ -33,7 +45,16 @@ const ASSESSMENT_COLUMNS: TableColumn[] = [
   { key: 'status', label: 'Situação' }
 ]
 
+const TABS = [
+  { value: 'avaliacoes', label: 'Avaliações' },
+  { value: 'documentos', label: 'Documentos' },
+  { value: 'arquivos', label: 'Arquivos' },
+  { value: 'transcricoes', label: 'Transcrições' }
+] as const
+type Tab = (typeof TABS)[number]['value']
+
 const props = defineProps<{ id: string }>()
+const tab = useQueryTab<Tab>(() => TABS.map((item) => item.value), 'avaliacoes')
 
 const router = useRouter()
 const appStore = useAppStore()
@@ -56,6 +77,7 @@ const savingAssessment = ref(false)
 const comparisonOpen = ref(false)
 const comparisonA = ref('')
 const comparisonB = ref('')
+const generating = ref(false)
 
 async function load(): Promise<void> {
   loading.value = true
@@ -142,28 +164,38 @@ async function createAssessment(): Promise<void> {
 }
 
 async function exportRecord(): Promise<void> {
+  appStore.notify('info', 'Preparando o prontuário para baixar…')
   try {
-    const result = await api('maintenance:exportMedicalRecord', { patientId: props.id })
-    if (!result.cancelled) {
-      appStore.notify('success', `Prontuário exportado para ${result.filePath}`)
-    }
+    await download(`/api/prontuario/${props.id}`)
   } catch (error) {
     appStore.notifyError(error)
   }
 }
 
+const menu = computed(() => [
+  { label: 'Exportar prontuário', icon: FileDown, run: exportRecord },
+  ...(assessments.value.length >= 2
+    ? [{ label: 'Comparar avaliações', icon: GitCompare, run: () => (comparisonOpen.value = true) }]
+    : []),
+  patient.value?.archivedAt === null
+    ? { label: 'Arquivar', icon: Archive, run: toggleArchived }
+    : { label: 'Reativar', icon: ArchiveRestore, run: toggleArchived },
+  { label: 'Excluir', icon: Trash2, danger: true, run: openDelete }
+])
+
 async function generateComparison(): Promise<void> {
+  generating.value = true
   try {
-    const result = await api('reports:generate', {
+    await downloadReport({
       kind: 'comparative',
       assessmentId: comparisonA.value,
-      comparisonAssessmentId: comparisonB.value,
-      documentId: null
+      comparisonAssessmentId: comparisonB.value
     })
     comparisonOpen.value = false
-    if (!result.cancelled) appStore.notify('success', 'Relatório comparativo gerado.')
   } catch (error) {
-    appStore.notify('error', errorMessage(error))
+    appStore.notifyError(error)
+  } finally {
+    generating.value = false
   }
 }
 </script>
@@ -175,7 +207,7 @@ async function generateComparison(): Promise<void> {
     Paciente não encontrado.
   </div>
 
-  <div v-else class="p-6">
+  <div v-else class="p-4 md:p-6">
     <PageHeader :back="{ label: 'Pacientes', to: '/pacientes' }" class="mb-6">
       <template #title>
         {{ patient.fullName }}
@@ -186,34 +218,32 @@ async function generateComparison(): Promise<void> {
         {{
           patient.birthDate !== null ? formatIsoDate(patient.birthDate) : 'nascimento não informado'
         }}
-        · {{ SEX_LABELS[patient.sex] }} · {{ HANDEDNESS_LABELS[patient.handedness] }}
+        <template v-if="patient.sex !== 'unspecified'"> · {{ SEX_LABELS[patient.sex] }}</template>
+        <template v-if="patient.handedness !== 'unspecified'">
+          · {{ HANDEDNESS_LABELS[patient.handedness] }}
+        </template>
       </template>
       <template #actions>
-        <BaseButton size="sm" @click="editOpen = true">Editar</BaseButton>
-        <BaseButton size="sm" @click="exportRecord">Exportar prontuário</BaseButton>
-        <BaseButton v-if="assessments.length >= 2" size="sm" @click="comparisonOpen = true">
-          Comparar avaliações
-        </BaseButton>
-        <BaseButton size="sm" @click="router.push(`/pacientes/${id}/assistente`)">
+        <BaseButton size="sm" :icon="Pencil" @click="editOpen = true">Editar</BaseButton>
+        <BaseButton size="sm" :icon="Sparkles" @click="router.push(`/pacientes/${id}/assistente`)">
           Assistente
         </BaseButton>
-        <BaseButton size="sm" @click="toggleArchived">
-          {{ patient.archivedAt === null ? 'Arquivar' : 'Reativar' }}
-        </BaseButton>
-        <BaseButton size="sm" variant="danger" @click="openDelete">Excluir</BaseButton>
+        <BaseMenu :items="menu" label="Mais ações do paciente" />
       </template>
     </PageHeader>
 
-    <section class="mb-6">
-      <SectionHeader title="Avaliações" class="mb-2">
+    <BaseTabs v-model="tab" :items="TABS" label="Seções da ficha" class="mb-4" />
+
+    <section v-if="tab === 'avaliacoes'">
+      <SectionHeader title="Avaliações" :count="assessments.length" class="mb-2">
         <template #actions>
-          <BaseButton size="sm" variant="primary" @click="assessmentOpen = true">
+          <BaseButton size="sm" variant="primary" :icon="Plus" @click="assessmentOpen = true">
             Nova avaliação
           </BaseButton>
         </template>
       </SectionHeader>
 
-      <BaseCard class="overflow-hidden">
+      <BaseCard class="overflow-x-auto">
         <BaseTable
           :columns="ASSESSMENT_COLUMNS"
           density="comfortable"
@@ -249,8 +279,9 @@ async function generateComparison(): Promise<void> {
       </BaseCard>
     </section>
 
-    <DocumentsPanel :patient-id="id" :assessment-id="null" class="mb-6" />
-    <AttachmentsPanel :patient-id="id" :assessment-id="null" />
+    <DocumentsPanel v-else-if="tab === 'documentos'" :patient-id="id" :assessment-id="null" />
+    <AttachmentsPanel v-else-if="tab === 'arquivos'" :patient-id="id" :assessment-id="null" />
+    <TranscriptionsPanel v-else :patient-id="id" :assessment-id="null" />
 
     <PatientFormDialog
       v-model:open="editOpen"
@@ -319,6 +350,7 @@ async function generateComparison(): Promise<void> {
         <BaseButton
           variant="primary"
           :disabled="comparisonA === '' || comparisonB === '' || comparisonA === comparisonB"
+          :loading="generating"
           @click="generateComparison"
         >
           Gerar PDF

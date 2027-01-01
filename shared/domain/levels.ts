@@ -169,3 +169,34 @@ function parseHex(hex: string): [number, number, number] | null {
     Number.parseInt(hex.slice(5, 7), 16)
   ]
 }
+
+/** Do mais específico para o mais geral: "média inferior" antes de "média". */
+const LEVEL_BY_NAME: readonly (readonly [RegExp, ClassificationLevel])[] = [
+  [/muito (inferior|baix|rebaixad|abaixo)|extremamente (inferior|baix)|deficit|comprometid/, 1],
+  [/inferior|baix|rebaixad|limitrofe|fronteiric/, 2],
+  [/muito (superior|alt|acima|elevad)|extremamente (superior|alt|elevad)/, 5],
+  [/superior|alt[oa]|acima|elevad/, 4],
+  [/medi[oa]|normal|esperad|adequad|preservad/, 3]
+]
+
+/**
+ * Níveis sugeridos pelos nomes das faixas, da menor para a maior. Pela ordem
+ * apenas, a "Médio" de um conjunto de quatro cairia em "acima do esperado".
+ *
+ * Escala invertida, nome desconhecido ou nomes fora de ordem: vale a posição.
+ */
+export function suggestLevelsByName(
+  names: readonly string[],
+  inverted: boolean
+): ClassificationLevel[] {
+  const byPosition = suggestLevels(names.length, inverted)
+  if (inverted) return byPosition
+  const levels = names.map((name) => {
+    const text = name.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+    return LEVEL_BY_NAME.find(([pattern]) => pattern.test(text))?.[1]
+  })
+  const reliable = levels.every(
+    (level, index) => level !== undefined && (index === 0 || level >= levels[index - 1]!)
+  )
+  return reliable ? (levels as ClassificationLevel[]) : byPosition
+}

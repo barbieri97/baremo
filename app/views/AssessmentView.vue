@@ -1,16 +1,17 @@
 <script setup lang="ts">
 /**
- * Avaliação: metadados e grade de resultados (spec §4.7, §4.8, §16.4).
+ * Avaliação: metadados e grade de resultados.
  *
  * Esta é a tela do caso de uso dominante — digitação repetitiva de escores — e
  * por isso é a que mais investe em teclado: uma linha se completa com
  * instrumento, tipo de escore e valor, e `Enter` no valor grava e já abre a
  * linha seguinte. Nada aqui exige mouse.
  */
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAppStore } from '../stores/app'
+import { provideAssistantContext, useAssistantStore } from '../stores/assistant'
 import { useCatalogStore } from '../stores/catalog'
 import BaseButton from '../components/BaseButton.vue'
 import BaseDialog from '../components/BaseDialog.vue'
@@ -21,6 +22,12 @@ import AttachmentsPanel from '../components/AttachmentsPanel.vue'
 import DocumentsPanel from '../components/DocumentsPanel.vue'
 import PageHeader from '../components/PageHeader.vue'
 import SectionHeader from '../components/SectionHeader.vue'
+import BaseMenu from '../components/BaseMenu.vue'
+import BaseTabs from '../components/BaseTabs.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import TranscriptionsPanel from '../components/TranscriptionsPanel.vue'
+import { ChartColumn, Pencil, Plus, RefreshCw, Sparkles, Trash2 } from 'lucide-vue-next'
+import { useQueryTab } from '../util/query-tab'
 import BaseSegmented from '../components/BaseSegmented.vue'
 import BaseCard from '../components/BaseCard.vue'
 import BaseEmptyState from '../components/BaseEmptyState.vue'
@@ -39,7 +46,16 @@ const REPROCESS_COLUMNS: TableColumn[] = [
   { key: 'to', label: 'Para' }
 ]
 
+const TABS = [
+  { value: 'resultados', label: 'Resultados' },
+  { value: 'documentos', label: 'Documentos' },
+  { value: 'arquivos', label: 'Arquivos' },
+  { value: 'transcricoes', label: 'Transcrições' }
+] as const
+type Tab = (typeof TABS)[number]['value']
+
 const props = defineProps<{ id: string }>()
+const tab = useQueryTab<Tab>(() => TABS.map((item) => item.value), 'resultados')
 
 const router = useRouter()
 const appStore = useAppStore()
@@ -97,7 +113,7 @@ onMounted(load)
  * As duas leituras da grade.
  *
  * Por função é a pergunta clínica — "como está a atenção?" —, a mesma
- * organização do relatório do §7.1.1, e por isso continua sendo o padrão. Por
+ * organização do relatório, e por isso é o padrão. Por
  * instrumento é a pergunta de conferência — "o que já lancei do IDADI?" —, que
  * antes obrigava a varrer os grupos um a um atrás dos subtestes do mesmo teste.
  */
@@ -110,7 +126,7 @@ const viewMode = ref<(typeof VIEW_MODES)[number]['value']>('function')
 /**
  * Na árvore de funções, com os pais preservados.
  *
- * Agrupa pela função PRINCIPAL efetiva, que o processo principal já resolve com
+ * Agrupa pela função PRINCIPAL efetiva, que o servidor já resolve com
  * a herança: um subteste sem função própria entra no grupo da função do teste
  * pai. Só cai no balde final o que não tem função em nenhum ancestral — uma
  * pendência de cadastro, visível de propósito. As secundárias não agrupam: são
@@ -181,6 +197,56 @@ async function confirmReprocess(): Promise<void> {
   }
 }
 
+const assistant = useAssistantStore()
+provideAssistantContext(() =>
+  assessment.value === null
+    ? null
+    : {
+        patientId: assessment.value.patientId,
+        assessmentId: props.id,
+        documentId: null,
+        label: `Avaliação de ${formatIsoDate(assessment.value.date)}`
+      }
+)
+
+watch(
+  () => assistant.writes,
+  () => reloadResults().catch(appStore.notifyError)
+)
+
+const deleteOpen = ref(false)
+const impact = ref<ChannelOutput<'assessments:impact'> | null>(null)
+const deleting = ref(false)
+
+async function openDelete(): Promise<void> {
+  try {
+    impact.value = await api('assessments:impact', { id: props.id })
+    deleteOpen.value = true
+  } catch (error) {
+    appStore.notifyError(error)
+  }
+}
+
+async function confirmDelete(): Promise<void> {
+  deleting.value = true
+  try {
+    await api('assessments:delete', { id: props.id })
+    appStore.notify('success', 'Avaliação excluída.')
+    await router.push(`/pacientes/${assessment.value!.patientId}`)
+  } catch (error) {
+    appStore.notifyError(error)
+  } finally {
+    deleting.value = false
+    deleteOpen.value = false
+  }
+}
+
+const menu = [
+  { label: 'Editar dados', icon: Pencil, run: openMeta },
+  { label: 'Reprocessar classificações', icon: RefreshCw, run: openReprocess },
+  { label: 'Excluir avaliação', icon: Trash2, danger: true, run: openDelete }
+]
+
 function openMeta(): void {
   if (assessment.value === null) return
   metaForm.value = {
@@ -219,7 +285,7 @@ async function saveMeta(): Promise<void> {
     Avaliação não encontrada.
   </div>
 
-  <div v-else class="p-6">
+  <div v-else class="p-4 md:p-6">
     <PageHeader
       :title="`Avaliação de ${formatIsoDate(assessment.date)}`"
       :subtitle="assessment.referralReason"
@@ -227,19 +293,22 @@ async function saveMeta(): Promise<void> {
       class="mb-6"
     >
       <template #actions>
-        <BaseButton size="sm" @click="openMeta">Editar dados</BaseButton>
-        <BaseButton size="sm" @click="openReprocess">Reprocessar classificações</BaseButton>
+        <BaseButton size="sm" :icon="Sparkles" @click="assistant.toggle">Assistente</BaseButton>
         <BaseButton
           size="sm"
           variant="primary"
+          :icon="ChartColumn"
           @click="router.push(`/avaliacoes/${id}/resultados`)"
         >
-          Visualizar resultados
+          Ver panorama
         </BaseButton>
+        <BaseMenu :items="menu" label="Mais ações da avaliação" />
       </template>
     </PageHeader>
 
-    <section class="mb-6">
+    <BaseTabs v-model="tab" :items="TABS" label="Seções da avaliação" class="mb-4" />
+
+    <section v-if="tab === 'resultados'">
       <SectionHeader title="Resultados" :count="results.length" class="mb-3">
         <template #description>
           A classificação e a cor são gravadas no momento do lançamento. Alterar as faixas depois
@@ -253,7 +322,13 @@ async function saveMeta(): Promise<void> {
             label="Agrupamento dos resultados"
           />
 
-          <BaseButton v-if="!addingRow" size="sm" variant="primary" @click="addingRow = true">
+          <BaseButton
+            v-if="!addingRow"
+            size="sm"
+            variant="primary"
+            :icon="Plus"
+            @click="addingRow = true"
+          >
             Lançar resultado
           </BaseButton>
         </template>
@@ -262,8 +337,16 @@ async function saveMeta(): Promise<void> {
       <BaseEmptyState
         v-if="results.length === 0 && !addingRow"
         framed
-        message="Nenhum resultado lançado ainda."
-      />
+        title="Nenhum resultado ainda"
+        message="Escolha um teste do seu catálogo e digite os escores. A classificação sai das suas faixas."
+      >
+        <template #actions>
+          <BaseButton variant="primary" @click="addingRow = true">Lançar resultado</BaseButton>
+          <BaseButton v-if="catalog.instruments.length === 0" @click="router.push('/catalogo')">
+            Montar catálogo
+          </BaseButton>
+        </template>
+      </BaseEmptyState>
 
       <ResultGroupAccordion
         v-for="group in activeGroups"
@@ -303,8 +386,27 @@ async function saveMeta(): Promise<void> {
       </BaseCard>
     </section>
 
-    <DocumentsPanel :patient-id="assessment.patientId" :assessment-id="id" class="mb-6" />
-    <AttachmentsPanel :patient-id="assessment.patientId" :assessment-id="id" />
+    <DocumentsPanel
+      v-else-if="tab === 'documentos'"
+      :patient-id="assessment.patientId"
+      :assessment-id="id"
+    />
+    <AttachmentsPanel
+      v-else-if="tab === 'arquivos'"
+      :patient-id="assessment.patientId"
+      :assessment-id="id"
+    />
+    <TranscriptionsPanel v-else :patient-id="assessment.patientId" :assessment-id="id" />
+
+    <ConfirmDialog
+      v-model:open="deleteOpen"
+      title="Excluir avaliação"
+      message="Os resultados desta avaliação serão apagados. Documentos, arquivos e transcrições continuam na ficha do paciente."
+      :impact="impact"
+      confirm-label="Excluir"
+      :busy="deleting"
+      @confirm="confirmDelete"
+    />
 
     <BaseDialog
       v-model:open="reprocessOpen"

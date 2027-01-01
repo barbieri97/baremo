@@ -10,6 +10,8 @@ export default defineNuxtConfig({
   css: ['~/assets/main.css'],
   devtools: { enabled: false },
   alias: { '@shared': shared },
+  // As rotas ficam em app/router.options.ts.
+  pages: true,
   // As telas importam os componentes explicitamente.
   components: false,
   devServer: { port: 3030 },

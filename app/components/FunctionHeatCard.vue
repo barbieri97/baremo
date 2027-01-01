@@ -1,6 +1,6 @@
 <script setup lang="ts">
 /**
- * Cartão de uma função cognitiva no panorama (spec §7.3).
+ * Cartão de uma função cognitiva no panorama.
  *
  * É a unidade de "bater o olho". Três informações, em ordem de leitura: a cor
  * do nível médio, que responde antes de qualquer texto ser lido; a barra de
@@ -49,7 +49,7 @@ const nearestLabel = computed(() =>
   >
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <p class="truncate text-sm font-semibold text-fg" :title="summary.name">
+        <p class="line-clamp-2 text-sm font-semibold leading-snug text-fg" :title="summary.name">
           {{ summary.name }}
         </p>
         <p class="mt-0.5 text-xs text-fg-subtle">

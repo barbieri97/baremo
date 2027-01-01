@@ -71,6 +71,7 @@
     "tailwindcss": "^4.3.3",
     "unpdf": "^2.1.0",
     "vue": "^3.5.42",
+    "vue-router": "^5.7.7",
     "yauzl": "^3.2.0",
     "zod": "^4.4.3"
   },
@@ -79,6 +80,7 @@
     "@electric-sql/pglite-pgvector": "^0.2.0",
     "@eslint/js": "^9.39.1",
     "@playwright/test": "^1.66.1",
+    "@types/archiver": "^8.0.0",
     "@types/node": "^22.15.3",
     "@types/yauzl": "^2.10.3",
     "eslint": "^9.39.1",

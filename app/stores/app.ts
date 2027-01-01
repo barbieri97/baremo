@@ -1,16 +1,10 @@
-/**
- * Estado global do aplicativo.
- *
- * Carrega o estado do processo principal (versão, caminhos, se o módulo de IA
- * está ligado, a atualização automática) e mantém a fila de avisos. O indicador
- * permanente do estado da IA (ADR-001) e o aviso de nova versão leem daqui.
- */
+/** Conta, estado geral e fila de avisos. */
 
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
-import { api, errorMessage, onUpdateStatus } from '../api'
+import { computed, ref } from 'vue'
+import { api, errorMessage, getJson, onSignedOut, postJson } from '../api'
 import type { ChannelOutput } from '@shared/contracts'
-import type { UpdateStatus } from '@shared/contracts/updates'
+import type { Account } from '@shared/contracts/account'
 
 type AppState = ChannelOutput<'config:getAppState'>
 
@@ -23,57 +17,45 @@ export interface Toast {
 let nextToastId = 1
 
 export const useAppStore = defineStore('app', () => {
+  const account = ref<Account | null>(null)
+  const registration = ref({ open: false, firstAccount: false })
   const state = ref<AppState | null>(null)
   const toasts = ref<Toast[]>([])
-  const loading = ref(false)
-  const updateStatus = ref<UpdateStatus>({ kind: 'idle' })
-  let listeningToUpdates = false
+  const isAdmin = computed(() => account.value?.role === 'admin')
 
   async function load(): Promise<void> {
-    loading.value = true
-    try {
-      // Assina antes de perguntar: uma mudança entre as duas coisas não se perde.
-      if (!listeningToUpdates) {
-        onUpdateStatus((status) => {
-          updateStatus.value = status
-        })
-        listeningToUpdates = true
-      }
-      state.value = await api('config:getAppState')
-      updateStatus.value = await api('updates:getStatus')
-    } finally {
-      loading.value = false
-    }
+    const me = await getJson<{
+      account: Account | null
+      registration: { open: boolean; firstAccount: boolean }
+    }>('/api/auth/me')
+    registration.value = me.registration
+    await enter(me.account)
   }
 
-  /** Recarrega só o que muda com frequência — hoje, o estado do módulo de IA. */
+  async function enter(next: Account | null): Promise<void> {
+    if (next !== null && !next.mustChangePassword) await refresh()
+    account.value = next
+  }
+
   async function refresh(): Promise<void> {
     state.value = await api('config:getAppState')
   }
 
-  async function acknowledgeDiskNotice(): Promise<void> {
-    await api('config:acknowledgeDiskNotice')
-    await refresh()
+  /** Recarrega a página para não sobrar dado de paciente na memória da aba. */
+  async function signOut(): Promise<void> {
+    await postJson('/api/auth/logout')
+    location.assign('/')
   }
 
-  async function checkForUpdates(): Promise<void> {
-    updateStatus.value = await api('updates:check')
-  }
-
-  /** O app fecha e reabre já na nova versão. */
-  async function installUpdate(): Promise<void> {
-    await api('updates:install')
-  }
+  onSignedOut(() => {
+    if (account.value !== null) location.reload()
+  })
 
   function notify(kind: Toast['kind'], message: string): void {
     const toast: Toast = { id: nextToastId++, kind, message }
     toasts.value = [...toasts.value, toast]
-
-    // Erro fica até o usuário dispensar: uma mensagem de falha que some sozinha
-    // costuma sumir antes de ser lida.
-    if (kind !== 'error') {
-      setTimeout(() => dismiss(toast.id), 4000)
-    }
+    // Erro fica até a pessoa dispensar: some antes de ser lido, senão.
+    if (kind !== 'error') setTimeout(() => dismiss(toast.id), 4000)
   }
 
   function notifyError(error: unknown): void {
@@ -85,15 +67,15 @@ export const useAppStore = defineStore('app', () => {
   }
 
   return {
+    account,
+    registration,
     state,
     toasts,
-    loading,
-    updateStatus,
+    isAdmin,
     load,
+    enter,
     refresh,
-    acknowledgeDiskNotice,
-    checkForUpdates,
-    installUpdate,
+    signOut,
     notify,
     notifyError,
     dismiss

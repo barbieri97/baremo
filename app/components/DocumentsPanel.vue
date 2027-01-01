@@ -1,11 +1,10 @@
 <script setup lang="ts">
-/**
- * Documentos do prontuário (spec §9).
- */
+/** Documentos do prontuário. */
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { api } from '../api'
 import { useAppStore } from '../stores/app'
+import { Plus } from 'lucide-vue-next'
 import BaseButton from './BaseButton.vue'
 import BaseDialog from './BaseDialog.vue'
 import ConfirmDialog from './ConfirmDialog.vue'
@@ -127,6 +126,8 @@ async function confirmDelete(): Promise<void> {
       <template #actions>
         <BaseButton
           size="sm"
+          variant="primary"
+          :icon="Plus"
           @click="
             () => {
               onTypeChange()
@@ -139,7 +140,7 @@ async function confirmDelete(): Promise<void> {
       </template>
     </SectionHeader>
 
-    <BaseCard class="overflow-hidden">
+    <BaseCard class="overflow-x-auto">
       <BaseEmptyState v-if="loading" message="Carregando documentos…" />
 
       <BaseEmptyState

@@ -154,3 +154,35 @@ export const REPARENT_ERROR_MESSAGES: Readonly<Record<ReparentError, string>> = 
   unknown_node: 'Item não encontrado.',
   unknown_parent: 'Item de destino não encontrado.'
 }
+
+/** Irmãos sob um pai, na ordem em que aparecem. */
+export function siblingsOf<T extends TreeNodeLike>(
+  nodes: readonly T[],
+  parentId: string | null
+): T[] {
+  return nodes
+    .filter((node) => node.parentId === parentId)
+    .sort((a, b) => a.order - b.order || a.id.localeCompare(b.id))
+}
+
+/**
+ * Nova numeração ao pôr `id` na posição `index` sob `parentId`. Devolve o nó
+ * movido e só os irmãos cuja ordem mudou.
+ */
+export function placeAmongSiblings(
+  nodes: readonly TreeNodeLike[],
+  id: string,
+  parentId: string | null,
+  index: number
+): { id: string; order: number }[] {
+  const siblings = siblingsOf(nodes, parentId).filter((node) => node.id !== id)
+  const position = Math.min(Math.max(index, 0), siblings.length)
+  const previous = new Map(siblings.map((node) => [node.id, node.order]))
+  return [
+    ...siblings.slice(0, position).map((node) => node.id),
+    id,
+    ...siblings.slice(position).map((node) => node.id)
+  ]
+    .map((nodeId, order) => ({ id: nodeId, order }))
+    .filter((entry) => previous.get(entry.id) !== entry.order)
+}

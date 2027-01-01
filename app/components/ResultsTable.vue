@@ -12,6 +12,8 @@ import ClassificationBadge from './ClassificationBadge.vue'
 import AlsoAssessesTag from './AlsoAssessesTag.vue'
 import ResultRowEditor from './ResultRowEditor.vue'
 import BaseCard from './BaseCard.vue'
+import BaseIconButton from './BaseIconButton.vue'
+import { Pencil, Trash2 } from 'lucide-vue-next'
 import BaseTable, { type TableColumn } from './BaseTable.vue'
 import { RESULT_STATUS_LABELS, SCORE_TYPE_SHORT_LABELS } from '@shared/labels'
 import { SCORE_TYPE_DOMAINS } from '@shared/domain/score-types'
@@ -24,7 +26,7 @@ const COLUMNS: TableColumn[] = [
   { key: 'classification', label: 'Classificação', class: 'w-44' },
   { key: 'status', label: 'Situação', class: 'w-28' },
   { key: 'notes', label: 'Observação' },
-  { key: 'actions', class: 'w-24' }
+  { key: 'actions', class: 'w-20' }
 ]
 
 type ResultRow = ChannelOutput<'results:listByAssessment'>[number]
@@ -61,7 +63,7 @@ function formatValue(result: ResultRow): string {
 </script>
 
 <template>
-  <BaseCard class="overflow-hidden">
+  <BaseCard class="overflow-x-auto">
     <BaseTable :columns="COLUMNS">
       <template v-for="result in rows" :key="result.id">
         <tr v-if="editingId !== result.id">
@@ -87,12 +89,20 @@ function formatValue(result: ResultRow): string {
           </td>
           <td class="text-fg-subtle">{{ result.notes ?? '' }}</td>
           <td class="text-right">
-            <BaseButton variant="link" size="sm" class="mr-2" @click="emit('edit', result.id)">
-              Editar
-            </BaseButton>
-            <BaseButton variant="link-danger" size="sm" @click="emit('remove', result)">
-              Remover
-            </BaseButton>
+            <span class="inline-flex gap-1">
+              <BaseIconButton
+                :icon="Pencil"
+                :label="`Editar ${labelOf(result)}`"
+                variant="accent"
+                @click="emit('edit', result.id)"
+              />
+              <BaseIconButton
+                :icon="Trash2"
+                :label="`Remover ${labelOf(result)}`"
+                variant="danger"
+                @click="emit('remove', result)"
+              />
+            </span>
           </td>
         </tr>
         <tr v-else class="bg-accent-soft/40">

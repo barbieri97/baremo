@@ -7,7 +7,7 @@
  * "Desenvolvimento" e "Desenvolvimento cognitivo" aparecerem lado a lado como se
  * não tivessem relação.
  *
- * `<details>` nativo, e não um `v-if` com estado próprio: fechado por padrão sai
+ * `<details>` nativo, e não um `v-if` com estado próprio: recolher sai
  * de graça, o teclado funciona sem nada, e não há um segundo lugar guardando
  * quais nós estão abertos.
  */
@@ -34,7 +34,7 @@ const emit = defineEmits<{
 </script>
 
 <template>
-  <details class="group/node">
+  <details class="group/node" :open="group.depth === 0">
     <summary
       class="flex cursor-pointer select-none list-none items-center gap-2 rounded-chip px-1 py-1 hover:bg-canvas"
     >

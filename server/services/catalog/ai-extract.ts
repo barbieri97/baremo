@@ -43,6 +43,7 @@ Regras:
 - Use apenas o que está no documento. Não complete com conhecimento próprio nem com valores comuns de outros testes.
 - Limite ausente ou ilegível vira null e entra em naoEncontrado. Nunca estime um número.
 - Um item por combinação de teste, subteste e tipo de escore. Faixas que valem para o teste todo ficam no item sem subteste.
+- Todo subteste citado ganha um item próprio, mesmo sem faixas: nesse caso, faixas vazia e tipoEscore null.
 - Copie os nomes como aparecem, em português.
 - "Abaixo de 5" tem minimo null e maximo 5. "98 ou mais" tem minimo 98 e maximo null.
 - Tipos de escore: percentile (percentil), zScore (Z), tScore (T), standardScore (média 100, DP 15), scaledScore (ponderado, 1 a 19), stanine, decile (decil), points (pontuação bruta com ponto de corte), raw (bruto sem faixa).

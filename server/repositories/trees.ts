@@ -26,7 +26,12 @@ import type {
   InstrumentInput
 } from '@shared/contracts/entities'
 import { conflict, notFound } from '../rpc'
-import { descendantIds, REPARENT_ERROR_MESSAGES, validateReparent } from '@shared/domain/tree'
+import {
+  REPARENT_ERROR_MESSAGES,
+  descendantIds,
+  placeAmongSiblings,
+  validateReparent
+} from '@shared/domain/tree'
 import {
   FUNCTION_VALIDATION_MESSAGES,
   indexSecondaryLinks,
@@ -88,21 +93,23 @@ export async function updateCognitiveFunction(
   return await getCognitiveFunction(handle, id)
 }
 
+/** `order` é a posição entre os irmãos; os outros são renumerados em volta. */
 export async function moveCognitiveFunction(
   handle: BaremoDatabase,
   id: string,
   parentId: string | null,
   order: number
 ): Promise<void> {
-  assertReparentAllowed(handle, await listCognitiveFunctions(handle), id, parentId)
-
-  const result = await run(
-    handle.db
-      .update(cognitiveFunctions)
-      .set({ parentId, order })
-      .where(eq(cognitiveFunctions.id, id))
-  )
-  if (result.changes === 0) throw notFound('Função cognitiva não encontrada.')
+  const nodes = await listCognitiveFunctions(handle)
+  assertReparentAllowed(handle, nodes, id, parentId)
+  for (const change of placeAmongSiblings(nodes, id, parentId, order)) {
+    await run(
+      handle.db
+        .update(cognitiveFunctions)
+        .set({ parentId, order: change.order })
+        .where(eq(cognitiveFunctions.id, change.id))
+    )
+  }
 }
 
 /**
@@ -282,12 +289,16 @@ export async function moveInstrument(
   parentId: string | null,
   order: number
 ): Promise<void> {
-  assertReparentAllowed(handle, await listInstruments(handle), id, parentId)
-
-  const result = await run(
-    handle.db.update(instruments).set({ parentId, order }).where(eq(instruments.id, id))
-  )
-  if (result.changes === 0) throw notFound('Instrumento não encontrado.')
+  const nodes = await listInstruments(handle)
+  assertReparentAllowed(handle, nodes, id, parentId)
+  for (const change of placeAmongSiblings(nodes, id, parentId, order)) {
+    await run(
+      handle.db
+        .update(instruments)
+        .set({ parentId, order: change.order })
+        .where(eq(instruments.id, change.id))
+    )
+  }
 }
 
 export async function instrumentImpact(handle: BaremoDatabase, id: string): Promise<Impact> {

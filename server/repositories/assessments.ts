@@ -55,9 +55,11 @@ export async function listAssessmentsByPatient(
       notes: assessments.notes,
       createdAt: assessments.createdAt,
       archivedAt: assessments.archivedAt,
+      // Nomes por extenso: numa consulta de uma tabela só, o Drizzle escreve
+      // `"id"` sem a tabela, e dentro da subconsulta ele seria o do resultado.
       resultCount: sql<number>`(
-        select count(*)::int from ${assessmentResults}
-         where ${assessmentResults.assessmentId} = ${assessments.id}
+        select count(*)::int from assessment_results r
+         where r.assessment_id = "assessments"."id"
       )`
     })
     .from(assessments)
