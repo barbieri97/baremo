@@ -124,6 +124,12 @@ figcaption {
 .botao:hover {
   background: var(--marca);
 }
+/* Ocupa o lugar do botão até o lançamento, sem parecer clicável. */
+.aviso {
+  color: var(--acao);
+  font-size: 1.25rem;
+  font-weight: 600;
+}
 
 .topo {
   display: flex;
@@ -280,6 +286,19 @@ details p {
   color: var(--texto-suave);
 }
 
+.clinicas {
+  margin-top: clamp(4rem, 9vw, 7rem);
+  padding-block: clamp(3.5rem, 8vw, 6rem);
+  background: var(--superficie);
+  border-block: 1px solid var(--linha);
+}
+.clinicas .largura,
+.clinicas .largura > div {
+  display: grid;
+  gap: 1.5rem;
+  justify-items: start;
+}
+
 .final {
   margin-top: clamp(4rem, 9vw, 7rem);
   padding-block: clamp(3.5rem, 8vw, 6rem);
@@ -309,6 +328,7 @@ details p {
 
 @media (min-width: 768px) {
   .problema .largura,
+  .clinicas .largura,
   .duas {
     grid-template-columns: 5fr 6fr;
     gap: 4rem;
