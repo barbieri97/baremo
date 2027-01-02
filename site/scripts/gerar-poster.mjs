@@ -50,7 +50,7 @@ body{margin:0;background:#f8fafc;color:#1a202c;font-family:S;width:1200px;height
 h1{position:absolute;left:60px;top:150px;width:480px;margin:0;font:600 50px/1.14 S}
 .n{position:absolute;left:520px;top:62px;width:690px}</style>
 <div class=m><img src="data:image/png;base64,${b64(readFileSync('public/icone.png'))}">Baremo</div>
-<h1>Resultados de avaliação neuro&shy;psicológica, organizados por função cognitiva</h1>
+<h1>Veja todos os resultados dos testes em um único lugar</h1>
 <img class=n src="data:image/png;base64,${b64(grande)}">`)
 await og.evaluate(() => document.fonts.ready)
 await sharp(await og.screenshot()).png({ palette: true }).toFile('public/og.png')

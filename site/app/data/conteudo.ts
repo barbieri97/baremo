@@ -1,11 +1,14 @@
 import type { Enquadramento } from '~/utils/notebook'
 
-/** Ação principal pendente: ao definir, troque rótulo e destino aqui. */
-export const ACAO = { rotulo: '[PENDENTE: ação principal]', url: '#preco' }
+/** Link de acesso. Vazio até o lançamento: a página mostra `aviso` no lugar do botão. */
+export const ACAO = { rotulo: 'Acessar o Baremo', url: '', aviso: 'Lançamento em breve' }
 
-export const TITULO = 'Resultados de avaliação neuropsicológica, organizados por função cognitiva'
+/** Contato para clínicas (`mailto:` ou link do WhatsApp). Vazio: a página mostra a pendência. */
+export const CONTATO_CLINICAS = { rotulo: 'Entrar em contato', url: '' }
+
+export const TITULO = 'Veja tudo em um único lugar'
 export const RESUMO =
-  'Lance os escores já convertidos. O Baremo classifica pelas faixas que você cadastrou, monta os gráficos e exporta o relatório em PDF.'
+  'O Baremo é um agregador dos resultados dos testes neuropsicológicos. Lance os escores já convertidos e veja a avaliação inteira por função cognitiva, com classificações, gráficos e relatório em PDF.'
 
 export interface Funcionalidade {
   titulo: string
@@ -71,11 +74,15 @@ export const PASSOS = [
 ]
 
 export const PERGUNTAS = [
+  [
+    'Preciso instalar alguma coisa?',
+    'Não. O Baremo agora é um produto web: você entra na sua conta pelo navegador.'
+  ],
   ['O Baremo corrige testes?', 'Não. Ele recebe escores já convertidos.'],
   ['As tabelas normativas vêm incluídas?', 'Não. Você cadastra as dos manuais que possui.'],
   [
     'Onde ficam os dados?',
-    'No servidor onde o Baremo está instalado, separados por conta. Quem administra o servidor tem acesso técnico ao banco.'
+    'No servidor do Baremo, separados por conta. Quem administra o servidor tem acesso técnico ao banco.'
   ],
   ['A IA é obrigatória?', 'Não. Todo o restante funciona sem ela.'],
   [

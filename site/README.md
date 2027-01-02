@@ -27,7 +27,9 @@ A Vercel só publica quando algo muda em `site/` (`ignoreCommand` em `vercel.jso
 ## Onde mexer
 
 - Textos, perguntas e enquadramento 3D de cada funcionalidade: `app/data/conteudo.ts`.
-- Ação principal: `ACAO`, no mesmo arquivo. Preço e rodapé: `app/app.vue`.
+- No lançamento: preencha `ACAO.url`, no mesmo arquivo. Enquanto estiver vazio, a página mostra
+  "Lançamento em breve" no lugar do botão.
+- Contato para clínicas: `CONTATO_CLINICAS.url`, no mesmo arquivo. Preço e rodapé: `app/app.vue`.
 - Para achar o que falta: `grep -rn "PENDENTE" app`.
 
 ## Como o 3D funciona

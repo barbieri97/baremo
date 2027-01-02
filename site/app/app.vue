@@ -1,10 +1,10 @@
 <script setup lang="ts">
 import interUrl from '@fontsource/inter/files/inter-latin-400-normal.woff2?url'
 import serifUrl from '@fontsource/source-serif-4/files/source-serif-4-latin-600-normal.woff2?url'
-import { ACAO, PASSOS, PERGUNTAS, RESUMO, TITULO } from '~/data/conteudo'
+import { ACAO, CONTATO_CLINICAS, PASSOS, PERGUNTAS, RESUMO, TITULO } from '~/data/conteudo'
 
 const { siteUrl } = useRuntimeConfig().public
-const titulo = 'Baremo: resultados de avaliação neuropsicológica por função cognitiva'
+const titulo = 'Baremo: resultados dos testes neuropsicológicos em um único lugar'
 
 useSeoMeta({
   title: titulo,
@@ -70,6 +70,7 @@ if (import.meta.server) useHead({ link: [fonte(interUrl), fonte(serifUrl)] })
         <a href="#funcionalidades">Funcionalidades</a>
         <a href="#como-funciona">Como funciona</a>
         <a href="#preco">Preço</a>
+        <a href="#clinicas">Para clínicas</a>
         <a href="#duvidas">Dúvidas</a>
       </nav>
     </header>
@@ -79,8 +80,9 @@ if (import.meta.server) useHead({ link: [fonte(interUrl), fonte(serifUrl)] })
         <div class="abertura-texto">
           <h1>{{ TITULO }}</h1>
           <p>{{ RESUMO }}</p>
-          <a class="botao" :href="ACAO.url">{{ ACAO.rotulo }}</a>
-          <p class="nota">Funciona no navegador, sem instalar nada.</p>
+          <a v-if="ACAO.url" class="botao" :href="ACAO.url">{{ ACAO.rotulo }}</a>
+          <strong v-else class="aviso">{{ ACAO.aviso }}</strong>
+          <p class="nota">Agora é um produto web: funciona no navegador, sem instalar nada.</p>
         </div>
         <CenaAbertura />
       </section>
@@ -113,6 +115,19 @@ if (import.meta.server) useHead({ link: [fonte(interUrl), fonte(serifUrl)] })
         <p>[PENDENTE: preço e planos]</p>
       </section>
 
+      <section id="clinicas" class="clinicas">
+        <div class="largura">
+          <h2>Quer o Baremo na sua clínica?</h2>
+          <div>
+            <p>Entre em contato para conversarmos sobre o uso do Baremo pela sua equipe.</p>
+            <a v-if="CONTATO_CLINICAS.url" class="botao" :href="CONTATO_CLINICAS.url">
+              {{ CONTATO_CLINICAS.rotulo }}
+            </a>
+            <p v-else>[PENDENTE: contato para clínicas]</p>
+          </div>
+        </div>
+      </section>
+
       <section id="duvidas" class="largura duas">
         <h2>Perguntas frequentes</h2>
         <div>
@@ -125,8 +140,9 @@ if (import.meta.server) useHead({ link: [fonte(interUrl), fonte(serifUrl)] })
 
       <section class="final">
         <div class="largura">
-          <h2>Organize a próxima avaliação no Baremo.</h2>
-          <a class="botao" :href="ACAO.url">{{ ACAO.rotulo }}</a>
+          <h2>Organize a próxima avaliação em um único lugar.</h2>
+          <a v-if="ACAO.url" class="botao" :href="ACAO.url">{{ ACAO.rotulo }}</a>
+          <strong v-else class="aviso">{{ ACAO.aviso }}</strong>
         </div>
       </section>
     </main>
