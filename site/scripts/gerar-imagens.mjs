@@ -5,11 +5,11 @@ const origem = 'capturas/desktop'
 const destino = 'public/telas'
 // Recortes em pixels da captura (escala 2), para telas estreitas.
 const recortes = {
-  '01-pacientes': [0, 1550, 520, 240],
-  '03-panorama': [504, 552, 912, 570],
+  '01-pacientes': [0, 1528, 480, 272],
+  '03-panorama': [512, 518, 978, 578],
   '04-comparacao': [522, 50, 1360, 800],
-  '05-faixas': [1490, 840, 790, 510],
-  '06-documento': [1514, 770, 820, 560]
+  '05-faixas': [1354, 656, 860, 560],
+  '06-documento': [1532, 866, 812, 440]
 }
 
 await Promise.all(
@@ -23,6 +23,6 @@ await Promise.all(
   })
 )
 // Textura 16:10 da abertura no celular, onde a tela inteira ficaria ilegível.
-await sharp(`${origem}/03-panorama.png`).extract({ left: 504, top: 552, width: 912, height: 570 })
+await sharp(`${origem}/03-panorama.png`).extract({ left: 512, top: 518, width: 978, height: 578 })
+  .extend({ top: 16, bottom: 17, background: '#f8fafc' })
   .webp({ quality: 88 }).toFile(`${destino}/03-panorama-tela.webp`)
-await sharp('../build/icon.png').resize(192).png({ palette: true }).toFile('public/icone.png')

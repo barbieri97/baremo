@@ -50,5 +50,20 @@ node scripts/gerar-poster.mjs http://localhost:3000   # pôsteres e og.png; depo
 ```
 
 O pôster precisa do Playwright (`CHROMIUM_PATH` indica um Chromium já instalado).
-As capturas do app vêm de `scripts/dados-ficticios.mjs` e `scripts/capturar.mjs`, só com dados
-fictícios. Licenças em `CREDITS.md`.
+Licenças em `CREDITS.md`.
+
+As capturas do app saem do app web compilado, com um banco vazio e descartável, e só têm dados
+fictícios. Na raiz do repositório:
+
+```bash
+docker run -d --rm --name baremo-capturas-db -p 127.0.0.1:5447:5432 \
+  -e POSTGRES_USER=baremo -e POSTGRES_PASSWORD=teste -e POSTGRES_DB=baremo pgvector/pgvector:pg18
+npm run build
+DATABASE_URL=postgres://baremo:teste@127.0.0.1:5447/baremo PORT=3131 DATA_DIR=/tmp/baremo-capturas \
+  BAREMO_SECRET=segredo-descartavel-so-para-capturas-0000 node .output/server/index.mjs
+# em outro terminal:
+node site/scripts/capturar.mjs http://127.0.0.1:3131 site/capturas/desktop
+docker stop baremo-capturas-db
+```
+
+Se o layout do app mudar, confira os recortes em `scripts/gerar-imagens.mjs`.

@@ -14,7 +14,7 @@ Candidatos avaliados em 28/12/2026 e não usados:
 
 ## Capturas
 
-Telas reais do Baremo 0.19.0, com pacientes, instrumentos e faixas fictícios.
+Telas reais do Baremo web 1.0.0, com pacientes, instrumentos e faixas fictícios.
 Geradas por `scripts/dados-ficticios.mjs` e `scripts/capturar.mjs`.
 
 ## Fontes

@@ -1,76 +1,65 @@
 /**
- * Captura telas reais do app compilado (`npm run build` antes), com banco temporário.
+ * Captura telas reais do app, com dados fictícios. Na raiz do repositório:
  *
- *   xvfb-run -a node site/scripts/capturar.mjs <pasta-de-dados> <desktop|celular> <saida>
+ *   node site/scripts/capturar.mjs <endereço do app> <pasta de saída>
  *
- * O app tem largura mínima de 1024 px. No modo celular esse limite é removido só
- * em memória, neste processo, sem alterar o código.
+ * Use um banco vazio e descartável: o script cria contas e pacientes. Veja o README do site.
  */
-import { _electron as electron } from '@playwright/test'
-import { mkdirSync, readFileSync } from 'node:fs'
+import { mkdirSync } from 'node:fs'
 import { join } from 'node:path'
+import { chromium } from '@playwright/test'
+import { criarDados } from './dados-ficticios.mjs'
 
-const [dir, modo, saida] = process.argv.slice(2)
-const ids = JSON.parse(readFileSync(join(dir, 'ids.json'), 'utf8'))
-const [width, height] = modo === 'celular' ? [390, 844] : [1440, 900]
+const [endereco, saida] = process.argv.slice(2)
+if (!endereco || !saida) throw new Error('informe o endereço do app e a pasta de saída')
+if (!['localhost', '127.0.0.1'].includes(new URL(endereco).hostname)) throw new Error('use um app local')
+const origem = new URL(endereco).origin
 mkdirSync(saida, { recursive: true })
 
-const app = await electron.launch({
-  args: ['out/main/index.js', `--user-data-dir=${dir}`, '--no-sandbox', '--force-device-scale-factor=2', '--hide-scrollbars'],
-  env: { ...process.env, NODE_ENV: 'production' }
+const navegador = await chromium.launch({ channel: process.env.PW_CHANNEL })
+const contexto = await navegador.newContext({
+  baseURL: origem, locale: 'pt-BR', viewport: { width: 1440, height: 900 }, deviceScaleFactor: 2, reducedMotion: 'reduce'
 })
-const page = await app.firstWindow()
-page.setDefaultTimeout(8000)
-await app.evaluate(({ BrowserWindow, session }, [w, h]) => {
-  // Sem rede externa durante as capturas.
-  session.defaultSession.enableNetworkEmulation({ offline: true })
-  const win = BrowserWindow.getAllWindows()[0]
-  win.setMinimumSize(200, 200)
-  win.setContentSize(w, h)
-}, [width, height])
-await page.waitForLoadState('load')
-const aviso = page.getByRole('button', { name: 'Entendi' })
-await aviso.click({ timeout: 4000 }).catch(() => {})
 
-const ir = (rota) => page.evaluate((r) => {
-  document.querySelector('#app').__vue_app__.config.globalProperties.$router.push(r)
-}, rota)
-const foto = async (nome) => {
-  await page.mouse.move(1439, 899) // sem realce de cursor
-  await page.waitForTimeout(1300)
-  await page.screenshot({ path: join(saida, `${nome}.png`), scale: 'device' })
-  console.log(nome, await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio, document.querySelector('main').scrollWidth]))
+async function enviar(rota, data) {
+  const resposta = await contexto.request.post(rota, { headers: { origin: origem }, data })
+  const corpo = await resposta.json()
+  if (!resposta.ok() || corpo.ok === false) throw new Error(`${rota}: ${JSON.stringify(corpo)}`)
+  return corpo.data ?? corpo
 }
-const passo = async (nome, fn) => { try { await fn(); await foto(nome) } catch (e) { console.log('FALHA', nome, e.message.split('\n')[0]) } }
+const criarConta = (email) =>
+  enviar('/api/auth/register', { name: 'Profissional Exemplo', email, password: crypto.randomUUID() })
+// A primeira conta do banco vira administradora e ganha um menu que a maioria não vê.
+await criarConta('admin@exemplo.test')
+await contexto.clearCookies()
+await criarConta('profissional@exemplo.test')
+const ids = await criarDados((canal, input) => enviar(`/api/rpc/${canal}`, { input }))
 
-await passo('01-pacientes', () => ir('/pacientes'))
-await passo('02-avaliacao', async () => {
-  await ir(`/avaliacoes/${ids.first}`)
-  await page.getByText('Memória', { exact: true }).first().click()
-  await page.getByText('Memória episódica verbal', { exact: true }).first().click()
+const page = await contexto.newPage()
+page.setDefaultTimeout(8000)
+async function foto(nome, rota, preparar = async () => {}) {
+  await page.goto(rota, { waitUntil: 'networkidle' })
+  await preparar()
+  await page.mouse.move(1439, 899) // sem realce de cursor
+  await page.evaluate(() => document.fonts.ready)
+  await page.waitForTimeout(1300) // os gráficos terminam de desenhar
+  await page.screenshot({ path: join(saida, `${nome}.png`) })
+  console.log(nome)
+}
+const aoTopo = (alvo) => alvo.evaluate((el) => {
+  el.style.scrollMarginTop = '48px'
+  el.scrollIntoView({ block: 'start' })
 })
-await passo('03-panorama', () => ir(`/avaliacoes/${ids.first}/resultados`))
-await passo('04-comparacao', async () => {
+
+await foto('01-pacientes', '/pacientes')
+await foto('03-panorama', `/avaliacoes/${ids.primeira}/resultados`)
+await foto('04-comparacao', `/avaliacoes/${ids.primeira}/resultados`, async () => {
   await page.getByRole('checkbox').first().click()
-  await page.waitForTimeout(1200)
-  await page.getByText(/^Comparação — Lista de Palavras/).evaluate((el) => {
-    el.style.scrollMarginTop = '48px'
-    el.scrollIntoView({ block: 'start' })
-  })
+  await aoTopo(page.getByText(/^Comparação — Lista de Palavras/))
 })
-await passo('05-faixas', async () => {
-  await ir('/instrumentos')
-  await page.getByRole('button', { name: /Expandir Lista de Palavras/ }).click()
-  await page.getByRole('button', { name: 'Evocação tardia', exact: true }).click()
+await foto('05-faixas', '/catalogo', async () => {
+  await page.getByRole('button', { name: /Lista de Palavras Exemplo/ }).last().click()
   await page.getByRole('tab', { name: 'Faixas de classificação' }).click()
 })
-await passo('06-documento', async () => {
-  await ir(`/documentos/${ids.documentId}`)
-  await page.getByText('3. Análise').evaluate((el) => el.scrollIntoView({ block: 'start' }))
-})
-await passo('07-funcoes', async () => {
-  await ir('/funcoes')
-  await page.getByRole('button', { name: 'Expandir Memória' }).click()
-  await page.getByRole('button', { name: 'Memória', exact: true }).click()
-})
-await app.close()
+await foto('06-documento', `/documentos/${ids.documento}`, () => aoTopo(page.getByText('3. Análise')))
+await navegador.close()

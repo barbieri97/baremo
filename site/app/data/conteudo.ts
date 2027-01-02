@@ -25,8 +25,8 @@ export const FUNCIONALIDADES: Funcionalidade[] = [
     titulo: 'Classificação',
     texto: 'Você cadastra as faixas do manual. O app aplica nome, cor e nível a cada escore.',
     tela: '05-faixas',
-    alt: 'Tela de instrumentos com a tabela de faixas de classificação: nome, mínimo, máximo, cor e nível.',
-    recorte: [790, 510],
+    alt: 'Catálogo de testes com as faixas de classificação de um deles: nome, limites, cor e nível.',
+    recorte: [860, 560],
     camera: { u: 0.73, v: 0.52, largura: 0.62, guinada: 9, inclinacao: 0 }
   },
   {
@@ -34,7 +34,7 @@ export const FUNCIONALIDADES: Funcionalidade[] = [
     texto: 'Funções ordenadas da mais rebaixada para a mais preservada.',
     tela: '03-panorama',
     alt: 'Panorama por função, com cartões coloridos por nível médio e um gráfico de radar.',
-    recorte: [912, 570],
+    recorte: [978, 578],
     camera: { u: 0.45, v: 0.62, largura: 0.66, guinada: -9, inclinacao: 0 }
   },
   {
@@ -52,7 +52,7 @@ export const FUNCIONALIDADES: Funcionalidade[] = [
       'Modelos editáveis baseados na Resolução CFP 06/2019, com tabela de resultados e histórico de versões.',
     tela: '06-documento',
     alt: 'Editor de laudo com a seção de análise e uma tabela de resultados inserida no texto.',
-    recorte: [820, 560],
+    recorte: [812, 440],
     camera: { u: 0.58, v: 0.6, largura: 0.6, guinada: -8, inclinacao: 0 }
   },
   {
@@ -61,7 +61,7 @@ export const FUNCIONALIDADES: Funcionalidade[] = [
       'O que você cadastra fica separado das outras contas. O assistente de IA é opcional e vem desligado; quando ligado, envia dados a um provedor externo.',
     tela: '01-pacientes',
     alt: 'Lista de pacientes fictícios. No rodapé do menu, o aviso de que a IA está desligada.',
-    recorte: [520, 240],
+    recorte: [480, 272],
     camera: { u: 0.33, v: 0.66, largura: 0.76, guinada: 10, inclinacao: 0 }
   }
 ]
